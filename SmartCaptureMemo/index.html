@@ -3201,6 +3201,7 @@
         record.originalDataURL = it.o;
         record.cropRect = it.c && typeof it.c === "object" ? it.c : null;
         record.annots = it.a;
+        if(typeof it.b === "number" && it.b > 0) record.baseW = it.b;
       }
       const id = await dbAdd(record);
       record.id = id;
@@ -3223,11 +3224,39 @@
   }
 
   btnExport.addEventListener("click", async () => {
+    try{ await exportHtmlNow(); }
+    catch(err){ // 途中で失敗しても無反応にしない
+      console.error("HTML保存に失敗しました", err);
+      alertAsync(`HTML保存に失敗しました。\n${(err && err.message) || err}`);
+    }
+  });
+  // 書き込みのある画像の書き出し用データ(書き出したHTMLでの書き込み ON/OFF と、取り込み後の再編集用)。
+  // ぼかし・塗り潰しとトリミングの外側は元に戻せないよう、元の画像に焼き込んで切り落としておく(o = その画像、a = 残りの書き込み)
+  async function exportEditable(r){
+    try{
+      const src = await loadRecordSrc(r);
+      let crop = r.cropRect || null;
+      if(crop && (crop.x + crop.w > src.width + 1 || crop.y + crop.h > src.height + 1)) crop = null;
+      const hide = (a) => a.type === "mosaic" || a.type === "fill";
+      const rest = r.annots.filter((a) => !hide(a));
+      if(!rest.length) return {}; // 残る書き込みが無ければ焼き込み済みの画像(d)だけ
+      const base = edCompose(src, crop, r.annots.filter(hide), false);
+      const dx = crop ? crop.x : 0, dy = crop ? crop.y : 0;
+      const a = JSON.parse(JSON.stringify(rest)).map((x) => { edMoveAnnot(x, -dx, -dy); return x; });
+      return { o: base.toDataURL("image/jpeg", JPEG_QUALITY), c: null, a, b: src.bw || src.width }; // b: 線の太さの基準(切り落とす前の幅)
+    }catch(err){
+      console.error("書き込みの書き出しに失敗しました(焼き込み済みの画像のみ書き出します)", err);
+      return {};
+    }
+  }
+  async function exportHtmlNow(){
     // 保存先フォルダが登録済みなら、クリック直後(ブラウザのuser activationが有効なうち)に
     // 書き込みの許可を確認しておく。実際の書き込みはこの後の重い処理(全件読み込み・HTML生成)の
     // 後に行うが、許可はここで確定済みのため、クリックから離れすぎて許可確認が無反応になる問題を避けられる
     const dirResult = await getSaveDirWithPermission("readwrite");
-    const pendingDirHandle = dirResult || null;
+    // 登録した保存先フォルダが削除・移動されていたら、通常のダウンロードにして知らせる
+    const dirMissing = !!dirResult && !(await dirExists(dirResult));
+    const pendingDirHandle = dirMissing ? null : (dirResult || null);
     const dirPickCancelled = dirResult === undefined;
 
     // エクスポート前に画面上の全textareaを強制保存(debounce未確定分の取りこぼし防止)。
@@ -3256,15 +3285,16 @@
     // メモに万一 "</script" を含んでいてもHTMLパーサーを壊さないようエスケープした上でJSON化
     // 書き込みのある画像は、元の画像(o)・トリミング範囲(c)・書き込み(a)も入れる
     // (書き出したHTMLで書き込みの表示ON/OFFができ、取り込み直すと書き込みを編集し直せる)
-    const exportData = records.map(r => {
+    const exportData = [];
+    for(const r of records){
       const e = {
         m: r.memo || "",
         d: r.dataURL || null,
         h: r.dataURL ? undefined : (r.heading !== false) // 画像なしエントリのみ: true=見出し / false=メモ
       };
-      if(r.dataURL && r.originalDataURL && r.annots && r.annots.length){ e.o = r.originalDataURL; e.c = r.cropRect || null; e.a = r.annots; }
-      return e;
-    });
+      if(r.dataURL && r.originalDataURL && r.annots && r.annots.length) Object.assign(e, await exportEditable(r));
+      exportData.push(e);
+    }
     const dataJson = JSON.stringify(exportData).replace(/<\/script/gi, "<\\/script");
     const docTitle = (exportTitleInput.value || "").trim() || "SmartCaptureMemo";
     const docTitleEsc = docTitle.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -4025,10 +4055,18 @@
     a.click();
     URL.revokeObjectURL(url);
     await historyAdd({ uid: genUid(), timestamp: Date.now(), fileName, title: docTitle, date: dateValue || "", count: records.length });
-    showToast(dirPickCancelled
+    showToast(dirMissing
+      ? `⚠️ 保存先フォルダが見つからないため、通常のダウンロードに切り替えました: ${fileName}`
+      : dirPickCancelled
       ? `保存先の選択をキャンセルしたため、通常のダウンロードに切り替えました: ${fileName}`
       : `ダウンロードしました: ${fileName}`);
-  });
+    if(dirMissing) alertAsync(`保存先フォルダ「${dirResult.name}」が見つかりません(削除・移動・名前の変更など)。\n今回は通常のダウンロードで保存しました。\n⚙設定の「フォルダを選ぶ」で保存先を選び直してください。`);
+  }
+  // フォルダが今も存在するか(削除・移動されていると NotFoundError)
+  async function dirExists(dirHandle){
+    try{ await dirHandle.values().next(); return true; }
+    catch(err){ return !(err && err.name === "NotFoundError"); }
+  }
 
   async function fileExistsInDir(dirHandle, name){
     try{
@@ -4582,7 +4620,7 @@
   // 比率は元画像サイズ基準で保持しているため、この画像の元画像の大きさに合わせて当てはめる
   async function applyLastCropRatio(record, imgEl){
     if(!lastCropRatio) return;
-    const src = await loadImageCanvas(record.originalDataURL || record.dataURL);
+    const src = await loadRecordSrc(record);
     const before = { crop: record.originalDataURL && record.cropRect ? { ...record.cropRect } : null, annots: JSON.parse(JSON.stringify(record.annots || [])) };
     const after = { crop: cropFromLastRatio(src), annots: before.annots };
     await applyImageEdit(record.id, src, after.crop, after.annots);
@@ -4620,7 +4658,7 @@
   let edSizeUndoOpen = false, edSizeUndoTimer = null, edTextCtx = null, edBusy = false;
   const imgEditorOpen = () => !imgEditor.hidden;
 
-  const edBaseW = (src) => Math.max(2, src.width / 360); // 太さの基準(画像の大きさに比例)
+  const edBaseW = (src) => Math.max(2, (src.bw || src.width) / 360); // 太さの基準(画像の大きさに比例)
   function edDrawAnnot(g, a, src){
     const lw = edBaseW(src) * a.w;
     g.save(); g.lineCap = "round"; g.lineJoin = "round";
@@ -4688,6 +4726,12 @@
     g.restore();
     return c;
   }
+  // 記録の編集元の画像。取り込んだ画像は切り落とす前の幅(baseW)を線の太さの基準にする
+  async function loadRecordSrc(record){
+    const src = await loadImageCanvas(record.originalDataURL || record.dataURL);
+    if(record.originalDataURL && record.baseW) src.bw = record.baseW;
+    return src;
+  }
   async function loadImageCanvas(url){
     const img = new Image();
     await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
@@ -4739,7 +4783,7 @@
     if(!record) return;
     edBusy = true;
     try{
-      const src = await loadImageCanvas(record.originalDataURL || record.dataURL);
+      const src = await loadRecordSrc(record);
       // 以前のトリミング(cropRect)は元画像の座標。元画像の大きさを超えないようにだけ確かめる
       let crop = record.cropRect && record.originalDataURL ? { ...record.cropRect } : null;
       if(crop && (crop.x + crop.w > src.width + 1 || crop.y + crop.h > src.height + 1)) crop = null;
@@ -4840,6 +4884,14 @@
     if(edTool === "select"){
       edG.save(); edG.setLineDash([8, 6]); edG.strokeStyle = "#3b82f6"; edG.lineWidth = Math.max(2, img.width / 600);
       edSel.forEach((i) => { const a = edItem.annots[i]; if(!a) return; const b = edBBox(a); edG.strokeRect(b.x - edView.ox - 6, b.y - edView.oy - 6, b.w + 12, b.h + 12); });
+      if(edSel.size === 1){ // 端点・角のつまみ(トリミング枠と同じ見た目)
+        const r = edCanvas.getBoundingClientRect(), k = r.width ? edCanvas.width / r.width : 1;
+        edG.setLineDash([]);
+        edAnnotHandles(edItem.annots[[...edSel][0]]).forEach(([x, y]) => {
+          edG.beginPath(); edG.arc(x - edView.ox, y - edView.oy, 7 * k, 0, Math.PI * 2);
+          edG.fillStyle = "#4f8cff"; edG.fill(); edG.lineWidth = 2 * k; edG.strokeStyle = "#fff"; edG.stroke();
+        });
+      }
       if(edDrag && edDrag.kind === "marquee"){
         edG.setLineDash([4, 4]); edG.fillStyle = "rgba(59,130,246,.12)";
         const x = Math.min(edDrag.x0, edDrag.x1) - edView.ox, y = Math.min(edDrag.y0, edDrag.y1) - edView.oy, w = Math.abs(edDrag.x1 - edDrag.x0), h = Math.abs(edDrag.y1 - edDrag.y0);
@@ -4885,8 +4937,36 @@
   }
   function edHitTest(p){
     const pad = edBaseW(edItem.src) * 4;
-    for(let i = edItem.annots.length - 1; i >= 0; i--){ const b = edBBox(edItem.annots[i]); if(p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad) return i; }
+    for(let i = edItem.annots.length - 1; i >= 0; i--){
+      const a = edItem.annots[i];
+      if(a.type === "arrow" || a.type === "line"){ // 斜めの線は囲む四角ではなく線の近くだけ
+        if(edSegDist(p, a) <= pad + edBaseW(edItem.src) * a.w * (a.type === "arrow" ? 2 : 0.5)) return i;
+        continue;
+      }
+      const b = edBBox(a); if(p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad) return i;
+    }
     return -1;
+  }
+  function edSegDist(p, a){
+    const dx = a.x2 - a.x1, dy = a.y2 - a.y1, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x1) * dx + (p.y - a.y1) * dy) / l2)) : 0;
+    return Math.hypot(p.x - (a.x1 + t * dx), p.y - (a.y1 + t * dy));
+  }
+  // 選択中(1つだけ)の書き込みの調整用つまみ: 線・矢印は始点/終点、枠・ぼかし・塗り潰しは四隅と辺
+  function edAnnotHandles(a){
+    if(!a) return [];
+    if(a.type === "arrow" || a.type === "line") return [[a.x1, a.y1], [a.x2, a.y2]];
+    if(a.type === "rect" || a.type === "mosaic" || a.type === "fill") return edHandles(edBBox(a));
+    if(edStraightMarker(a)) return a.pts.map((q) => [q[0], q[1]]);
+    return [];
+  }
+  // Shift で引いたまっすぐなマーカー(2点で水平か垂直)
+  function edStraightMarker(a){ return a.type === "marker" && a.pts.length === 2 && (a.pts[0][1] === a.pts[1][1] || a.pts[0][0] === a.pts[1][0]); }
+  function edAnnotHandleHit(p){
+    if(edSel.size !== 1) return -1;
+    const i = [...edSel][0], tol = 10 * p.k;
+    const hi = edAnnotHandles(edItem.annots[i]).findIndex(([x, y]) => Math.abs(p.x - x) <= tol && Math.abs(p.y - y) <= tol);
+    return hi >= 0 ? { i, hi } : -1;
   }
   function edMoveAnnot(a, dx, dy){
     if(a.type === "arrow" || a.type === "line"){ a.x1 += dx; a.y1 += dy; a.x2 += dx; a.y2 += dy; }
@@ -4953,6 +5033,8 @@
       return;
     }
     if(edTool === "select"){
+      const hh = edAnnotHandleHit(p);
+      if(hh !== -1){ edPushUndo(); edDrag = { kind: "annotHandle", i: hh.i, hi: hh.hi, a0: { ...edItem.annots[hh.i] } }; return; }
       const hit = edHitTest(p);
       if(hit >= 0){
         if(e.shiftKey){ edSel.has(hit) ? edSel.delete(hit) : edSel.add(hit); }
@@ -4975,6 +5057,11 @@
     if(!edDrag){
       edHover = edPos(e);
       if(edTool === "crop" && !edSpaceDown){ const h = edCropHit(edHover); edCanvas.style.cursor = h.kind === "handle" ? ED_HANDLE_CURSORS[h.hi] : h.kind === "move" ? "move" : ""; }
+      if(edTool === "select" && !edSpaceDown){
+        const hh = edAnnotHandleHit(edHover);
+        const ha = hh !== -1 && edItem.annots[hh.i];
+        edCanvas.style.cursor = ha ? (edStraightMarker(ha) ? (ha.pts[0][1] === ha.pts[1][1] ? "ew-resize" : "ns-resize") : edAnnotHandles(ha).length === 2 ? "crosshair" : ED_HANDLE_CURSORS[hh.hi]) : edHitTest(edHover) >= 0 ? "move" : "";
+      }
       if(!["crop", "select", "mosaic", "fill"].includes(edTool)) edDraw();
       return;
     }
@@ -4990,6 +5077,25 @@
       if([0, 6, 7].includes(hi)) x = Math.min(px, x2 - 10); if([2, 3, 4].includes(hi)) x2 = Math.max(px, x + 10);
       if([0, 1, 2].includes(hi)) y = Math.min(py, y2 - 10); if([4, 5, 6].includes(hi)) y2 = Math.max(py, y + 10);
       edItem.crop = { x: Math.round(x), y: Math.round(y), w: Math.round(x2 - x), h: Math.round(y2 - y) };
+    }else if(edDrag.kind === "annotHandle"){
+      const a = edItem.annots[edDrag.i], a0 = edDrag.a0, hi = edDrag.hi;
+      if(a.type === "marker"){ // まっすぐなマーカーは向き(水平/垂直)を保ったまま端を動かす
+        const horiz = a0.pts[0][1] === a0.pts[1][1];
+        a.pts = a0.pts.map((q, j) => j === hi ? (horiz ? [p.x, q[1]] : [q[0], p.y]) : [q[0], q[1]]);
+      }else if(a.type === "arrow" || a.type === "line"){
+        let x = p.x, y = p.y;
+        const ox = hi === 0 ? a0.x2 : a0.x1, oy = hi === 0 ? a0.y2 : a0.y1;
+        if(e.shiftKey){ // 水平・垂直・45°にそろえる(反対側の端を基準)
+          const dx = x - ox, dy = y - oy, len = Math.hypot(dx, dy), ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+          x = ox + Math.cos(ang) * len; y = oy + Math.sin(ang) * len;
+        }
+        if(hi === 0){ a.x1 = x; a.y1 = y; } else { a.x2 = x; a.y2 = y; }
+      }else{
+        const b = edBBox(a0); let x = b.x, y = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+        if([0, 6, 7].includes(hi)) x = Math.min(p.x, x2 - 4); if([2, 3, 4].includes(hi)) x2 = Math.max(p.x, x + 4);
+        if([0, 1, 2].includes(hi)) y = Math.min(p.y, y2 - 4); if([4, 5, 6].includes(hi)) y2 = Math.max(p.y, y + 4);
+        a.x = x; a.y = y; a.w2 = x2 - x; a.h2 = y2 - y;
+      }
     }else if(edDrag.kind === "move"){
       edSel.forEach((i) => edMoveAnnot(edItem.annots[i], p.x - edDrag.lx, p.y - edDrag.ly)); edDrag.lx = p.x; edDrag.ly = p.y; edDrag.moved = true;
     }else if(edDrag.kind === "marquee"){ edDrag.x1 = p.x; edDrag.y1 = p.y; }
@@ -5016,6 +5122,7 @@
       if(b.w + b.h > 6){ edPushUndo(); delete edDraft.sx; delete edDraft.sy; edItem.annots.push(edDraft); }
     }
     if(edDrag.kind === "move" && !edDrag.moved) edUndoStack.pop(); // クリックしただけ(動かしていない)は記録しない
+    if(edDrag.kind === "annotHandle" && JSON.stringify(edDrag.a0) === JSON.stringify(edItem.annots[edDrag.i])) edUndoStack.pop();
     if(edDrag.kind === "marquee"){
       const x1 = Math.min(edDrag.x0, edDrag.x1), y1 = Math.min(edDrag.y0, edDrag.y1), x2 = Math.max(edDrag.x0, edDrag.x1), y2 = Math.max(edDrag.y0, edDrag.y1);
       edItem.annots.forEach((a, i) => { const b = edBBox(a); if(b.x <= x2 && b.x + b.w >= x1 && b.y <= y2 && b.y + b.h >= y1) edSel.add(i); }); // 少しでも掛かっていれば選択
@@ -5168,7 +5275,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-11-29.3"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-11-29.7"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5219,7 +5326,11 @@
     ["v06_2026-11-26.7","目次で見出しを並び替え: 目次の項目をドラッグ(または Shift+Alt+↑↓)すると、セクションの中身ごと移動"],
     ["v06_2026-11-29",["Shift+Alt+↑↓ を ⠿ 以外でも使えるように: 行の余白をクリックした行・目次で選んだ見出し・行選択が無いときは現在の見出しを動かす","複数選択: 行選択中の行から Ctrl/Shift+クリックしたとき、元の行も選択に含める(Shift はそこから範囲)"]],
     ["v06_2026-11-29.2","複数選択の解除: 選択バー以外のどこをクリックしても解除(Esc・✕ も従来どおり)"],
-    ["v06_2026-11-29.3","一覧で見出しをドラッグしている間は全セクションを一時的にたたみ、離したら元の開閉状態に戻す(離した見出しは画面上の同じ位置のまま)"]
+    ["v06_2026-11-29.3","一覧で見出しをドラッグしている間は全セクションを一時的にたたみ、離したら元の開閉状態に戻す(離した見出しは画面上の同じ位置のまま)"],
+    ["v06_2026-11-29.4",["画像の編集: 👆選択で1つ選ぶと端点・角に ● を表示。線・矢印は始点/終点を動かして向き・長さを変更(Shift で水平・垂直・45°)、枠・ぼかし・塗り潰しは大きさを変更","線・矢印は線の近くをクリックしたときだけ選ぶ(斜めの線を囲む四角全体では選ばない)"]],
+    ["v06_2026-11-29.5","画像の編集: Shift で引いたまっすぐなマーカーも、選ぶと両端に ● が出て伸ばす・縮めるができる(水平/垂直は保つ)"],
+    ["v06_2026-11-29.6",["HTML保存: 登録した保存先フォルダが無くなっていたとき無反応だった問題を修正。通常のダウンロードで保存し、保存先を選び直すよう知らせる","HTML保存の途中で失敗したときはメッセージを表示"]],
+    ["v06_2026-11-29.7",["HTML保存: ぼかし・塗り潰しとトリミングの外側は画像に焼き込んで書き出す(書き出したHTMLの書き込み OFF や取り込み直しでも元に戻せない)","線・矢印・文字などはこれまでどおり ON/OFF・取り込み後の再編集ができる"]]
   ];
 
   const verLabel = $("verLabel");
@@ -5514,7 +5625,10 @@
       console.error("保存先フォルダの許可確認に失敗しました", err);
     }
     try{
-      const picked = await window.showDirectoryPicker({ mode, startIn: handle });
+      const picked = await window.showDirectoryPicker({ mode, startIn: handle }).catch((err) => {
+        if(err && err.name === "AbortError") throw err;
+        return window.showDirectoryPicker({ mode }); // 前回のフォルダが無くなっていると startIn で失敗するため
+      });
       await kvSet("saveDirHandle", picked);
       refreshSaveDirState();
       return picked;
