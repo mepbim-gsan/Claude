@@ -2533,6 +2533,8 @@
     if(!a) return;
     e.preventDefault();
     setCurrentSection(Number(a.dataset.id), { scroll: true });
+    const na = tocList.querySelector(`a[data-id="${a.dataset.id}"]`); // 描き直した目次の同じ項目へ(続けて Shift+Alt+↑↓ で動かせるように)
+    if(na) na.focus({ preventScroll: true });
   });
   // 目次で見出しを並び替え(セクションの中身ごと)。ドラッグ中は目次を描き直さず、離したときに一覧を動かす
   let tocDragId = null;
@@ -2787,13 +2789,22 @@
   // キーボードでの並び替え: ⠿ハンドルにフォーカスした状態でShift+Alt+↑/↓を押すと
   // 1つ上/下のアイテムと入れ替える(ドラッグ操作の代替、OneNoteの行移動と同じキー組み合わせ)。
   // 移動後もハンドルのフォーカスは維持される
-  captureList.addEventListener("keydown", async (e) => {
+  // ⠿ にフォーカスがなくても、行の中(入力欄以外)・行選択がない状態(現在の見出し)で使えるようにする
+  document.addEventListener("keydown", (e) => {
     if(e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    if(!e.shiftKey || !e.altKey) return;
-    const handle = e.target.closest(".drag-handle");
-    if(!handle) return;
-    const item = handle.closest(".item");
+    if(!e.shiftKey || !e.altKey || e.ctrlKey || e.metaKey || currentTab !== "record") return;
+    const a = document.activeElement;
+    if(a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT" || a.isContentEditable)) return;
+    if(a && a.closest && a.closest("#tocList a[data-id]")) return; // 目次側で処理
+    if(lightbox.classList.contains("open") || imgEditorOpen() || msgModal.classList.contains("open") || settingsModal.classList.contains("open")) return;
+    const item = (a && captureList.contains(a) && a.closest(".item")) || headingDivById(currentSectionId);
     if(!item) return;
+    e.preventDefault();
+    moveItemByKey(item, e.key === "ArrowUp" ? -1 : 1);
+  });
+  async function moveItemByKey(item, dir){
+    const handle = item.querySelector(".drag-handle");
+    const e = { key: dir < 0 ? "ArrowUp" : "ArrowDown", preventDefault(){} };
     if(selIds.size > 1 && selIds.has(item.dataset.id)){ // 選んだ行をまとめて動かす
       e.preventDefault();
       const group = selectionGroup();
@@ -2830,7 +2841,7 @@
     refreshSections();
     handle.focus(); // 同じノードを再配置しているだけだがブラウザ差異に備えて明示的に再フォーカス
     await persistOrderFromDom("並べ替え");
-  });
+  }
 
   // ---------- 複数選択(まとめて削除・移動) ----------
   // ⠿ または行の余白を Ctrl+クリックで追加/解除、Shift+クリックで範囲選択。Esc・✕・何も押さずにクリックで解除。
@@ -2895,7 +2906,13 @@
   captureList.addEventListener("click", (e) => {
     const item = e.target.closest(".item");
     if(!item || e.target.closest(SEL_IGNORE)) return;
-    const id = item.dataset.id, anchor = selAnchorId && itemById(selAnchorId);
+    const id = item.dataset.id;
+    if((e.ctrlKey || e.metaKey || e.shiftKey) && !selIds.size){
+      // 行選択(フォーカス)中の行から始めたときは、その行も選択に含める(Shift なら範囲の起点)
+      const focused = getFocusedItem();
+      if(focused && focused !== item){ selIds.add(focused.dataset.id); selAnchorId = focused.dataset.id; }
+    }
+    const anchor = selAnchorId && itemById(selAnchorId);
     if(e.shiftKey && anchor && !anchor.hidden){
       const vis = listItems().filter((d) => !d.hidden);
       const a = vis.indexOf(anchor), b = vis.indexOf(item);
@@ -2906,6 +2923,8 @@
       selAnchorId = id;
     }else{
       if(selIds.size) clearSelection();
+      const h = item.querySelector(".drag-handle"); // 余白クリックでその行を行選択に(Shift+Alt+↑↓ で動かせる)
+      if(h && !item.contains(document.activeElement)) h.focus({ preventScroll: true });
       return;
     }
     refreshSelection();
@@ -5126,7 +5145,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-11-26.7"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-11-29"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5174,7 +5193,8 @@
     ["v06_2026-11-26.4",["見出しを動かすと、そのセクションの画像・メモも一緒に移動(ドラッグ・Shift+Alt+↑/↓とも。前後のセクションと入れ替え)","新しく作った見出しを現在の見出しにする(続けてキャプチャするとその見出しへ入る。複数行の貼り付けでまとめて作ったときは除く)"]],
     ["v06_2026-11-26.5",["画像の編集の番号: 「番号」をもう一度押すと形を切り替え(❶ 色で塗り潰した丸 / ① 丸と数字だけに色)。👆選択で選んだ番号の形も変えられる","番号は色ごとに数える(赤は ①②…、青は別に ①②…)"]],
     ["v06_2026-11-26.6",["記録一覧の複数選択: ⠿ や行の余白を Ctrl+クリックで追加・Shift+クリックで範囲選択(Esc で解除)","「N件選択中」バーから 🗑 まとめて削除(Ctrl+Z で一括復元)・📂 見出しへ移動","選んだ行はドラッグ / Shift+Alt+↑↓ でもまとめて移動(見出しを含むときはセクションの中身ごと)"]],
-    ["v06_2026-11-26.7","目次で見出しを並び替え: 目次の項目をドラッグ(または Shift+Alt+↑↓)すると、セクションの中身ごと移動"]
+    ["v06_2026-11-26.7","目次で見出しを並び替え: 目次の項目をドラッグ(または Shift+Alt+↑↓)すると、セクションの中身ごと移動"],
+    ["v06_2026-11-29",["Shift+Alt+↑↓ を ⠿ 以外でも使えるように: 行の余白をクリックした行・目次で選んだ見出し・行選択が無いときは現在の見出しを動かす","複数選択: 行選択中の行から Ctrl/Shift+クリックしたとき、元の行も選択に含める(Shift はそこから範囲)"]]
   ];
 
   const verLabel = $("verLabel");
