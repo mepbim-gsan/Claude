@@ -2449,7 +2449,7 @@
       if(isSectionHeading(div)){
         cur = { head: div, caps: 0, memos: 0 };
         sections.push(cur);
-        collapsed = !!(div._record && div._record.collapsed);
+        collapsed = !!(div._record && div._record.collapsed) || tempFoldAll;
         div.hidden = false;
         return;
       }
@@ -2665,6 +2665,18 @@
 
   // ---------- 記録一覧のドラッグ&ドロップ並び替え ----------
   let draggingItem = null;
+  let tempFoldAll = false; // 見出しのドラッグ中だけ全セクションを一時的にたたむ(保存しない)
+  // 表示を変えても、基準の行が画面上の同じ位置に残るようにスクロールを合わせる
+  function keepOnScreen(el, change){
+    const before = el.getBoundingClientRect().top;
+    change();
+    let d = el.getBoundingClientRect().top - before;
+    if(tempFoldAll && window.scrollY + d < 0){ // ページ上端でこれ以上戻せないときは、一覧の上に一時的な余白を足して位置を保つ
+      captureList.style.paddingTop = -(window.scrollY + d) + "px";
+      d = el.getBoundingClientRect().top - before;
+    }
+    window.scrollBy(0, d);
+  }
   const selIds = new Set(); // 複数選択中の行の id
   let selAnchorId = null, dragGroup = null;
 
@@ -2712,6 +2724,10 @@
     (dragGroup || [draggingItem]).forEach((d) => d.classList.add("dragging"));
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", draggingItem.dataset.id);
+    if(!dragGroup && isSectionHeading(draggingItem)){
+      const head = draggingItem;
+      setTimeout(() => { if(draggingItem === head) keepOnScreen(head, () => { tempFoldAll = true; refreshSections(); }); }, 0); // dragstart 中に表示を変えるとドラッグが止まることがあるため次のタイミングで
+    }
   });
 
   // 見出し(セクション)は中の行ごとまとめて動かす。行の途中には入れず、上の見出しの前/下のセクションの後ろへ入れ替える
@@ -2782,7 +2798,8 @@
     moved.forEach((d) => d.classList.remove("dragging"));
     draggingItem = null; dragGroup = null;
     if(moved.length > 1) await openSectionsOf(moved);
-    refreshSections();
+    if(tempFoldAll) keepOnScreen(moved[0], () => { tempFoldAll = false; captureList.style.paddingTop = ""; refreshSections(); }); // 元の開閉状態に戻す(離した見出しはその位置のまま)
+    else refreshSections();
     await persistOrderFromDom(moved.length > 1 ? `${moved.length}件の並べ替え` : "並べ替え");
   });
 
@@ -5151,7 +5168,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-11-29.2"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-11-29.3"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5201,7 +5218,8 @@
     ["v06_2026-11-26.6",["記録一覧の複数選択: ⠿ や行の余白を Ctrl+クリックで追加・Shift+クリックで範囲選択(Esc で解除)","「N件選択中」バーから 🗑 まとめて削除(Ctrl+Z で一括復元)・📂 見出しへ移動","選んだ行はドラッグ / Shift+Alt+↑↓ でもまとめて移動(見出しを含むときはセクションの中身ごと)"]],
     ["v06_2026-11-26.7","目次で見出しを並び替え: 目次の項目をドラッグ(または Shift+Alt+↑↓)すると、セクションの中身ごと移動"],
     ["v06_2026-11-29",["Shift+Alt+↑↓ を ⠿ 以外でも使えるように: 行の余白をクリックした行・目次で選んだ見出し・行選択が無いときは現在の見出しを動かす","複数選択: 行選択中の行から Ctrl/Shift+クリックしたとき、元の行も選択に含める(Shift はそこから範囲)"]],
-    ["v06_2026-11-29.2","複数選択の解除: 選択バー以外のどこをクリックしても解除(Esc・✕ も従来どおり)"]
+    ["v06_2026-11-29.2","複数選択の解除: 選択バー以外のどこをクリックしても解除(Esc・✕ も従来どおり)"],
+    ["v06_2026-11-29.3","一覧で見出しをドラッグしている間は全セクションを一時的にたたみ、離したら元の開閉状態に戻す(離した見出しは画面上の同じ位置のまま)"]
   ];
 
   const verLabel = $("verLabel");
