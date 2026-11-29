@@ -3223,11 +3223,20 @@
   }
 
   btnExport.addEventListener("click", async () => {
+    try{ await exportHtmlNow(); }
+    catch(err){ // 途中で失敗しても無反応にしない
+      console.error("HTML保存に失敗しました", err);
+      alertAsync(`HTML保存に失敗しました。\n${(err && err.message) || err}`);
+    }
+  });
+  async function exportHtmlNow(){
     // 保存先フォルダが登録済みなら、クリック直後(ブラウザのuser activationが有効なうち)に
     // 書き込みの許可を確認しておく。実際の書き込みはこの後の重い処理(全件読み込み・HTML生成)の
     // 後に行うが、許可はここで確定済みのため、クリックから離れすぎて許可確認が無反応になる問題を避けられる
     const dirResult = await getSaveDirWithPermission("readwrite");
-    const pendingDirHandle = dirResult || null;
+    // 登録した保存先フォルダが削除・移動されていたら、通常のダウンロードにして知らせる
+    const dirMissing = !!dirResult && !(await dirExists(dirResult));
+    const pendingDirHandle = dirMissing ? null : (dirResult || null);
     const dirPickCancelled = dirResult === undefined;
 
     // エクスポート前に画面上の全textareaを強制保存(debounce未確定分の取りこぼし防止)。
@@ -4025,10 +4034,18 @@
     a.click();
     URL.revokeObjectURL(url);
     await historyAdd({ uid: genUid(), timestamp: Date.now(), fileName, title: docTitle, date: dateValue || "", count: records.length });
-    showToast(dirPickCancelled
+    showToast(dirMissing
+      ? `⚠️ 保存先フォルダが見つからないため、通常のダウンロードに切り替えました: ${fileName}`
+      : dirPickCancelled
       ? `保存先の選択をキャンセルしたため、通常のダウンロードに切り替えました: ${fileName}`
       : `ダウンロードしました: ${fileName}`);
-  });
+    if(dirMissing) alertAsync(`保存先フォルダ「${dirResult.name}」が見つかりません(削除・移動・名前の変更など)。\n今回は通常のダウンロードで保存しました。\n⚙設定の「フォルダを選ぶ」で保存先を選び直してください。`);
+  }
+  // フォルダが今も存在するか(削除・移動されていると NotFoundError)
+  async function dirExists(dirHandle){
+    try{ await dirHandle.values().next(); return true; }
+    catch(err){ return !(err && err.name === "NotFoundError"); }
+  }
 
   async function fileExistsInDir(dirHandle, name){
     try{
@@ -5231,7 +5248,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-11-29.5"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-11-29.6"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5284,7 +5301,8 @@
     ["v06_2026-11-29.2","複数選択の解除: 選択バー以外のどこをクリックしても解除(Esc・✕ も従来どおり)"],
     ["v06_2026-11-29.3","一覧で見出しをドラッグしている間は全セクションを一時的にたたみ、離したら元の開閉状態に戻す(離した見出しは画面上の同じ位置のまま)"],
     ["v06_2026-11-29.4",["画像の編集: 👆選択で1つ選ぶと端点・角に ● を表示。線・矢印は始点/終点を動かして向き・長さを変更(Shift で水平・垂直・45°)、枠・ぼかし・塗り潰しは大きさを変更","線・矢印は線の近くをクリックしたときだけ選ぶ(斜めの線を囲む四角全体では選ばない)"]],
-    ["v06_2026-11-29.5","画像の編集: Shift で引いたまっすぐなマーカーも、選ぶと両端に ● が出て伸ばす・縮めるができる(水平/垂直は保つ)"]
+    ["v06_2026-11-29.5","画像の編集: Shift で引いたまっすぐなマーカーも、選ぶと両端に ● が出て伸ばす・縮めるができる(水平/垂直は保つ)"],
+    ["v06_2026-11-29.6",["HTML保存: 登録した保存先フォルダが無くなっていたとき無反応だった問題を修正。通常のダウンロードで保存し、保存先を選び直すよう知らせる","HTML保存の途中で失敗したときはメッセージを表示"]]
   ];
 
   const verLabel = $("verLabel");
@@ -5579,7 +5597,10 @@
       console.error("保存先フォルダの許可確認に失敗しました", err);
     }
     try{
-      const picked = await window.showDirectoryPicker({ mode, startIn: handle });
+      const picked = await window.showDirectoryPicker({ mode, startIn: handle }).catch((err) => {
+        if(err && err.name === "AbortError") throw err;
+        return window.showDirectoryPicker({ mode }); // 前回のフォルダが無くなっていると startIn で失敗するため
+      });
       await kvSet("saveDirHandle", picked);
       refreshSaveDirState();
       return picked;
