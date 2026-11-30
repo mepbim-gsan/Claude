@@ -9,7 +9,7 @@ scene('gif-reorder', async (page, h, start) => {
   await h.move(...from); await h.wait(300); await page.mouse.down();
   await page.mouse.move(from[0] + 3, from[1] - 6, { steps: 4 }); await h.wait(900);
   const t = await page.locator('#captureList .item[data-id="3"]').boundingBox();
-  await page.mouse.move(t.x + 30, t.y + 6, { steps: 25 }); await page.mouse.move(t.x + 31, t.y + 5, { steps: 3 }); await h.wait(700);
+  await page.mouse.move(t.x + 30, t.y + 6, { steps: 45 }); await page.mouse.move(t.x + 31, t.y + 5, { steps: 3 }); await h.wait(700);
   await page.mouse.up(); await h.wait(1500);
   // 目次で「前回の振り返り」を一番下へ
   const a = await h.center('#tocList a[data-id="1"]');

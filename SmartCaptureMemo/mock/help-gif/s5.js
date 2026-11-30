@@ -9,7 +9,7 @@ scene('gif-multiselect', async (page, h, start) => {
   await h.click('#captureList .item[data-id="6"] .meta', { mod: 'Shift', label: 'Shift+クリック', after: 900 });
   await h.click('#multiSelMove', { after: 300 });
   await page.keyboard.press('Escape');
-  await h.show('📂 見出しへ移動 →「課題と対策」');
+  await h.show('📂 見出しへ移動 →「課題と対策」'); await h.wait(500);
   await page.selectOption('#multiSelMove', '7'); await h.wait(1500);
   await h.click(null, { pos: [560, 80], label: '他の場所をクリックで解除', after: 1000 });
 }).catch((e) => { console.error(e); process.exit(1); });

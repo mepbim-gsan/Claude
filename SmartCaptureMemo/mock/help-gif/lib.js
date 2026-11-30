@@ -55,7 +55,7 @@ function initScript(){
     const kb = document.createElement('div'); kb.id = '__key';
     kb.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:rgba(17,17,17,.85);color:#fff;font:bold 20px sans-serif;padding:8px 18px;border-radius:10px;opacity:0;transition:opacity .15s';
     document.documentElement.appendChild(kb); let kt = null;
-    window.__showKey = (t) => { kb.textContent = t; kb.style.opacity = '1'; clearTimeout(kt); kt = setTimeout(() => { kb.style.opacity = '0'; }, 1100); };
+    window.__showKey = (t) => { kb.textContent = t; kb.style.opacity = '1'; clearTimeout(kt); kt = setTimeout(() => { kb.style.opacity = '0'; }, 1800); };
   };
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addCursor); else addCursor();
 }
@@ -84,7 +84,7 @@ async function scene(name, fn, opts = {}){
   const start = async () => { await page.waitForTimeout(300); tStart = Date.now(); };
   const h = helpers(page);
   await fn(page, h, start);
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(2500);
   const tEnd = Date.now();
   await ctx.close(); await b.close();
   const webm = fs.readdirSync(dir).find((f) => f.endsWith('.webm'));
@@ -95,17 +95,19 @@ async function scene(name, fn, opts = {}){
   console.log(name, 'errors', errs, 'size', (fs.statSync(out).size / 1024 | 0) + 'KB', 'dur', dur.toFixed(1));
 }
 
+const SLOW = 1.8; // 操作の間の待ち時間の倍率(GIFをゆっくり見せる)
 function helpers(page){
+  const W = (ms) => page.waitForTimeout(ms * SLOW);
   const center = async (sel) => { const bb = await page.locator(sel).first().boundingBox(); return [bb.x + bb.width / 2, bb.y + bb.height / 2]; };
-  const move = async (x, y, steps = 15) => { await page.mouse.move(x, y, { steps }); };
+  const move = async (x, y, steps = 30) => { await page.mouse.move(x, y, { steps }); };
+  const show = (t) => page.evaluate((t) => window.__showKey(t), t);
   return {
-    center, move,
-    wait: (ms) => page.waitForTimeout(ms),
-    show: (t) => page.evaluate((t) => window.__showKey(t), t),
-    click: async (sel, opt = {}) => { const [x, y] = opt.pos || await center(sel); await move(x, y); await page.waitForTimeout(150); if(opt.label) await page.evaluate((t) => window.__showKey(t), opt.label); if(opt.mod) await page.keyboard.down(opt.mod); await page.mouse.click(x, y, { clickCount: opt.count || 1 }); if(opt.mod) await page.keyboard.up(opt.mod); await page.waitForTimeout(opt.after ?? 400); },
-    drag: async (from, to, opt = {}) => { await move(...from); await page.waitForTimeout(150); await page.mouse.down(); await page.mouse.move(from[0] + 4, from[1] + 6, { steps: 3 }); await page.waitForTimeout(opt.hold ?? 200); await page.mouse.move(...to, { steps: opt.steps || 25 }); await page.mouse.move(to[0] + 1, to[1] + 1, { steps: 3 }); await page.waitForTimeout(opt.pause ?? 300); await page.mouse.up(); await page.waitForTimeout(opt.after ?? 500); },
-    type: async (t) => { await page.keyboard.type(t, { delay: 90 }); },
-    key: async (k, after = 400, label) => { await page.evaluate((t) => window.__showKey(t), label || k.replace('Control', 'Ctrl')); await page.waitForTimeout(250); await page.keyboard.press(k); await page.waitForTimeout(after); },
+    center, move, show,
+    wait: (ms) => W(ms),
+    click: async (sel, opt = {}) => { const [x, y] = opt.pos || await center(sel); await move(x, y); await W(250); if(opt.label) await show(opt.label); if(opt.label) await W(200); if(opt.mod) await page.keyboard.down(opt.mod); await page.mouse.click(x, y, { clickCount: opt.count || 1 }); if(opt.mod) await page.keyboard.up(opt.mod); await W(opt.after ?? 400); },
+    drag: async (from, to, opt = {}) => { await move(...from); await W(250); await page.mouse.down(); await page.mouse.move(from[0] + 4, from[1] + 6, { steps: 3 }); await W(opt.hold ?? 200); await page.mouse.move(...to, { steps: Math.round((opt.steps || 25) * 1.8) }); await page.mouse.move(to[0] + 1, to[1] + 1, { steps: 3 }); await W(opt.pause ?? 300); await page.mouse.up(); await W(opt.after ?? 500); },
+    type: async (t) => { await page.keyboard.type(t, { delay: 150 }); await W(200); },
+    key: async (k, after = 400, label) => { await show(label || k.replace('Control', 'Ctrl')); await W(300); await page.keyboard.press(k); await W(after); },
   };
 }
 module.exports = { scene, seed };
