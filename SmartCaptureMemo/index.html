@@ -674,6 +674,9 @@
   #titleOrgFilter button{height:24px; font-size:11px; padding:0 8px;}
   .setCheck{display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;}
 
+  #docSaveState{font-weight:600; margin-right:8px;}
+  #docSaveState.saved{color:var(--ok);}
+  #docSaveState.unsaved{color:#d97706;}
   #exportStatusMsg{
     font-size:12px; color:var(--sub); opacity:0; transition:opacity .2s;
     max-width:280px; line-height:1.4;
@@ -882,7 +885,7 @@
             <input type="file" id="importFileInput" accept=".html,text/html" style="display:none;">
           </div>
       </div>
-          <div class="docInfo"><span id="countLabel">0</span>件 ／ 書き出し目安 <span id="sizeEstimate">-</span> <span id="exportStatusMsg"></span></div>
+          <div class="docInfo"><span id="docSaveState" hidden></span><span id="countLabel">0</span>件 ／ 書き出し目安 <span id="sizeEstimate">-</span> <span id="exportStatusMsg"></span></div>
     </div>
     <div id="recordLayout">
       <aside id="tocAside">
@@ -1165,7 +1168,7 @@
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       const req = tx.objectStore(STORE).add(record);
-      req.onsuccess = (e) => resolve(e.target.result);
+      req.onsuccess = (e) => { scheduleSaveState(); resolve(e.target.result); };
       req.onerror = (e) => reject(e);
     });
   }
@@ -1173,7 +1176,7 @@
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       const req = tx.objectStore(STORE).put(record);
-      req.onsuccess = () => resolve();
+      req.onsuccess = () => { scheduleSaveState(); resolve(); };
       req.onerror = (e) => reject(e);
     });
   }
@@ -1181,7 +1184,7 @@
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       const req = tx.objectStore(STORE).delete(id);
-      req.onsuccess = () => resolve();
+      req.onsuccess = () => { scheduleSaveState(); resolve(); };
       req.onerror = (e) => reject(e);
     });
   }
@@ -1193,11 +1196,52 @@
       req.onerror = (e) => reject(e);
     });
   }
+  // ---------- 保存状態(最後の HTML保存から変更があるか) ----------
+  // 書き出しに関わる内容(並び・文章・見出し/メモ・画像・書き込み・タイトル・日付)の署名を、保存時のものと比べる。
+  // 折りたたみなど書き出しに出ないものは含めない。元に戻して保存時と同じ内容になれば「保存済み」に戻る
+  const SAVED_KEY = "smart-capture-memo-saved-state";
+  const BASE_TITLE = document.title;
+  let saveStateTimer = null, unsavedNow = false;
+  function scheduleSaveState(){ clearTimeout(saveStateTimer); saveStateTimer = setTimeout(refreshSaveState, 300); }
+  function contentSignature(records){
+    const rows = records.slice().sort((a, b) => (a.order ?? a.id) - (b.order ?? b.id)).map((r) => [
+      r.memo || "", r.dataURL ? "" : (r.heading !== false ? "h" : "m"),
+      r.dataURL ? r.dataURL.length + ":" + r.dataURL.slice(-24) : "",
+      r.annots && r.annots.length ? JSON.stringify(r.annots) : "", r.cropRect ? JSON.stringify(r.cropRect) : ""
+    ].join("\u0001"));
+    const str = rows.join("\u0002") + "\u0003" + ($("exportTitle").value || "") + "\u0003" + ($("exportDate").value || "");
+    let h = 5381; for(let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+    return records.length + "-" + h.toString(36);
+  }
+  function markSaved(records, name){
+    try{ localStorage.setItem(SAVED_KEY, JSON.stringify({ sig: contentSignature(records), at: Date.now(), name })); }catch(e){}
+    refreshSaveState();
+  }
+  async function refreshSaveState(){
+    clearTimeout(saveStateTimer);
+    const el = $("docSaveState");
+    if(!el || !db) return;
+    const records = await dbGetAll();
+    if(!records.length){ el.hidden = true; unsavedNow = false; document.title = BASE_TITLE; return; }
+    let saved = null; try{ saved = JSON.parse(localStorage.getItem(SAVED_KEY) || "null"); }catch(e){}
+    unsavedNow = !(saved && saved.sig === contentSignature(records));
+    el.hidden = false;
+    el.className = unsavedNow ? "unsaved" : "saved";
+    if(unsavedNow){
+      el.textContent = "● 未保存の変更あり";
+      el.title = saved ? "最後の HTML保存のあとに変更があります" : "まだ HTML保存していません";
+    }else{
+      const d = new Date(saved.at), p = (n) => String(n).padStart(2, "0");
+      el.textContent = `✅ 保存済み ${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      el.title = saved.name || "";
+    }
+    document.title = (unsavedNow ? "● " : "") + BASE_TITLE;
+  }
   function dbClear(){
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
       const req = tx.objectStore(STORE).clear();
-      req.onsuccess = () => resolve();
+      req.onsuccess = () => { scheduleSaveState(); resolve(); };
       req.onerror = (e) => reject(e);
     });
   }
@@ -2274,6 +2318,7 @@
     countLabel.textContent = captureList.querySelectorAll(".item").length;
     updateSizeEstimate();
     pinExportDate();
+    scheduleSaveState();
   }
   // 日付を指定していないときは、記録があれば最初に記録した日で固定する(開いた日にずれないように)。
   // 記録が無い(全削除した)ときは開いた日のまま
@@ -3102,7 +3147,8 @@
   });
 
   btnClearAll.addEventListener("click", async () => {
-    if(!(await confirmAsync("全てのキャプチャを削除します。よろしいですか？"))) return;
+    await refreshSaveState();
+    if(!(await confirmAsync(unsavedNow ? "⚠ まだ HTML保存していない変更があります。\n全てのキャプチャを削除しますか？" : "全てのキャプチャを削除します。よろしいですか？"))) return;
     await dbClear();
     captureList.innerHTML = '<div class="empty">まだキャプチャがありません</div>';
     updateCount();
@@ -3155,6 +3201,7 @@
   // 書き出したHTMLの中身(テキスト)を記録一覧の末尾へ取り込む(ファイル選択・書き出し履歴の📥共通)。
   // 取り込んだ場合true、中止・失敗した場合false
   async function importFromHtmlText(text){
+    const wasEmpty = !captureList.querySelector(".item");
     const arrText = extractBalanced(text, "var DATA = ", "[", "]");
     if(!arrText){
       alertAsync("このHTMLからデータを読み取れませんでした。このツールで書き出したHTMLファイルを選んでください。");
@@ -3231,6 +3278,7 @@
     }
     await persistOrderFromDom();
     updateCount();
+    if(wasEmpty) markSaved(await dbGetAll(), "読み込んだファイル" + (meta && meta.title ? `(${meta.title})` : "")); // 空の一覧に読み込んだ直後はファイルと同じ内容
     return true;
   }
 
@@ -4045,6 +4093,7 @@
         }catch(syncErr){
           console.error("書き出し履歴JSONの保存に失敗しました(HTML本体の保存は成功しています)", syncErr);
         }
+        markSaved(records, fileName);
         showToast(`✅「${pendingDirHandle.name}」に保存しました: ${fileName}`);
         return;
       }catch(err){
@@ -4054,6 +4103,7 @@
         a2.href = url2; a2.download = fileName; a2.click();
         URL.revokeObjectURL(url2);
         await historyAdd({ uid: genUid(), timestamp: Date.now(), fileName, title: docTitle, date: dateValue || "", count: records.length });
+        markSaved(records, fileName);
         showToast(`⚠️ 保存に失敗し、通常のダウンロードに切り替えました: ${fileName}`);
         return;
       }
@@ -4066,6 +4116,7 @@
     a.click();
     URL.revokeObjectURL(url);
     await historyAdd({ uid: genUid(), timestamp: Date.now(), fileName, title: docTitle, date: dateValue || "", count: records.length });
+    markSaved(records, fileName);
     showToast(dirMissing
       ? `⚠️ 保存先フォルダが見つからないため、通常のダウンロードに切り替えました: ${fileName}`
       : dirPickCancelled
@@ -5267,9 +5318,11 @@
   })();
 
   exportTitleInput.addEventListener("input", () => {
+    scheduleSaveState();
     localStorage.setItem(TITLE_KEY, exportTitleInput.value);
   });
   exportDateInput.addEventListener("input", () => {
+    scheduleSaveState();
     localStorage.setItem(DATE_KEY, exportDateInput.value);
   });
 
@@ -5280,13 +5333,13 @@
     el.addEventListener("blur", () => {
       if(atFocus === null || atFocus === el.value){ atFocus = null; return; }
       const before = atFocus, after = el.value; atFocus = null;
-      const setVal = (v) => { el.value = v; try{ localStorage.setItem(key, v); }catch(e){} };
+      const setVal = (v) => { el.value = v; try{ localStorage.setItem(key, v); }catch(e){} scheduleSaveState(); };
       pushUndo({ label: `${label}の変更`, undo: () => setVal(before), redo: () => setVal(after) });
     });
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-11-30.4"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-11-30.5"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5346,7 +5399,8 @@
     ["v06_2026-11-30","ヘルプに操作のアニメーション(GIF)を追加: 範囲の指定・記録の流れ・並び替え・複数選択・画像の編集"],
     ["v06_2026-11-30.2","ヘルプのアニメーション(GIF)をゆっくりに(操作の間の待ちを約1.8倍・キー表示を長めに)"],
     ["v06_2026-11-30.3","ヘルプ: 目次が画面からはみ出さないように(行間を詰め、収まらないときは目次だけスクロール)"],
-    ["v06_2026-11-30.4","資料の日付: 指定していないときは開いた日ではなく、最初に記録した日で固定(全削除した後は開いた日)"]
+    ["v06_2026-11-30.4","資料の日付: 指定していないときは開いた日ではなく、最初に記録した日で固定(全削除した後は開いた日)"],
+    ["v06_2026-11-30.5",["保存状態の表示: 件数の横に「✅ 保存済み 日時」/「● 未保存の変更あり」(保存済みにマウスを乗せるとファイル名)","未保存の変更があるときは、全削除の確認で知らせる・ブラウザのタブ名の先頭に ●"]]
   ];
 
   const verLabel = $("verLabel");
