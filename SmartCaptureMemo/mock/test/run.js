@@ -112,6 +112,22 @@ test('メモ: 入力が保存され再読み込みで残る・Ctrl+Z で戻る',
   eq(await page.inputValue(item(2, 'textarea')), '**太字**のメモ', '再読み込み後も残る');
 });
 
+test('メモの貼り付け: 色・太字などは残し、大きさ・フォントなどは捨てる', async ({ page }) => {
+  await seed(page, [{ m: '見出し' }, { s: 0, m: '' }]);
+  const paste = async (html) => {
+    await page.click(item(2, '.memoPreview')); await page.waitForTimeout(150);
+    await page.evaluate((html) => { const ta = document.activeElement; ta.value = ''; const dt = new DataTransfer(); dt.setData('text/html', html); dt.setData('text/plain', 'x'); ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, html);
+    await page.waitForTimeout(150); const v = await page.inputValue(item(2, 'textarea')); await page.keyboard.press('Escape'); await page.waitForTimeout(300); return v;
+  };
+  eq(await paste('<p style="font-size:24px;font-family:Meiryo">通常<b>太字</b><span style="color:#c00000">赤字</span><span style="background:yellow">黄色</span><u>下線</u><s>消</s> <a href="https://example.com">リンク</a></p><p>2行目<span style="color:#0070c0;font-size:30px">青</span><span style="color:#808080">灰</span></p>'),
+    '通常**太字**[赤字]{red}==黄色==__下線__~~消~~ [リンク](https://example.com)\n2行目[青]{blue}灰', 'Web/Word 風');
+  ok(await page.locator(item(2, '.memoPreview b')).count() === 1 && await page.locator(item(2, '.memoPreview .memo-col-red')).count() === 1, '装飾つきで表示');
+  ok(!(await page.innerHTML(item(2, '.memoPreview'))).includes('font-size'), '大きさは残らない');
+  eq(await paste('<style>.xl1{color:#00B050;font-weight:700} .xl2{font-size:18pt}</style><table><tr><td class="xl1">緑太</td><td class="xl2">普通</td></tr></table>'), '[**緑太**]{green} 普通', 'class の装飾(Excel 風)');
+  eq(await paste('<img src="x" onerror="window.__x=1"><script>window.__y=1<\/script><div onclick="1">テキスト</div>'), 'テキスト', '画像・スクリプトは捨てる');
+  eq(await page.evaluate(() => [window.__x, window.__y]), [null, null], 'スクリプトが動かない');
+});
+
 test('並び替え: Shift+Alt(行・見出しはセクションごと・選択なしは現在の見出し)と Ctrl+Z', async ({ page }) => {
   await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }, { m: 'H2' }, { s: 1, m: 'b' }, { m: 'H3' }], { 'smart-capture-memo-current-section': '5' });
   await page.click(item(4, '.drag-handle')); await page.keyboard.press('Shift+Alt+ArrowUp'); await page.waitForTimeout(400);
