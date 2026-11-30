@@ -266,6 +266,7 @@
     <li>範囲内をドラッグで位置移動、四隅の丸で拡大縮小、辺の丸で幅または高さだけ変更できます。矢印キーでも位置を微調整できます(<kbd>Shift</kbd>で大きく移動)。</li>
   </ol>
   <p>範囲を固定すると自動で<strong>記録タブ</strong>へ移り、対応ブラウザでは<a href="#pip">常時表示ウィンドウ</a>も開きます。範囲を変えたいときは範囲タブ(または右上のチップ)から戻って固定し直してください。他のタブを表示している間も共有の映像は更新され続けます。</p>
+  <figure class="shot"><img src="help-images/gif-range.gif" alt="範囲の指定の操作" loading="lazy"><figcaption>▶ 画面共有 → スライドの中をダブルクリックで検出 → 範囲固定で記録タブへ</figcaption></figure>
   <ul>
     <li><strong>ウィンドウ/タブを共有しても、フォーカスはこの画面に残ります</strong>(共有したウィンドウが前面に出てこないので、そのまま範囲指定を続けられます。Edge/Chrome)。</li>
     <li><strong>共有中にウィンドウの大きさが変わった場合</strong>:「🖥 全画面」で固定しているときは、撮影のたびにその時点のウィンドウ全体を撮ります。範囲を固定しているときは、範囲の位置(左上基準)はそのままに、ウィンドウからはみ出す部分だけ切り詰めます。</li>
@@ -293,6 +294,7 @@
     <li><kbd>Space</kbd> でキャプチャ(選択中の行の直後に入り、新しい行が選択されます)</li>
     <li><kbd>Enter</kbd> で新しい行のメモを入力し始める</li>
   </ol>
+  <figure class="shot"><img src="help-images/gif-record.gif" alt="記録の操作" loading="lazy"><figcaption>▶ 📸キャプチャ → メモを入力 → Ctrl+Enter → Space で次を撮影 → Enter でメモ</figcaption></figure>
   <figure class="shot"><img src="help-images/record-toolbar.png" alt="記録タブのボタンと見出しナビ"></figure>
 
   <h3 id="pip">常時表示ウィンドウ</h3>
@@ -347,6 +349,7 @@
     <li>見出し行を動かすと、そのセクションの中身(画像・メモ)も一緒に移動します。ドラッグしている間はすべてのセクションが一時的にたたまれ、見出しだけが並びます(離すと元の開閉状態に戻ります)。</li>
     <li>目次の項目をドラッグ(または <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>)しても、見出しをセクションごと並び替えできます。</li>
   </ul>
+  <figure class="shot"><img src="help-images/gif-reorder.gif" alt="並び替えの操作" loading="lazy"><figcaption>▶ 見出しのドラッグ(中身ごと・一時的にたたまれる)と、目次のドラッグ</figcaption></figure>
   <h3 id="multiselect">複数選択(まとめて削除・移動)</h3>
   <ul>
     <li><code>⠿</code> または行の余白を <kbd>Ctrl</kbd>+クリックで選択に追加/解除、<kbd>Shift</kbd>+クリックで範囲選択します(選んでいた行も含まれます)。選択中は画面下に「N件選択中」のバーが出ます。</li>
@@ -354,6 +357,7 @@
     <li>選んだ行の <code>⠿</code> をドラッグ、または <kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> でもまとめて移動できます。</li>
     <li>選択の解除は <kbd>Esc</kbd>・バーの ✕・バー以外のどこかをクリック。</li>
   </ul>
+  <figure class="shot"><img src="help-images/gif-multiselect.gif" alt="複数選択の操作" loading="lazy"><figcaption>▶ Ctrl+クリック → Shift+クリック → 📂 見出しへ移動</figcaption></figure>
   <p>削除・並べ替え・文章の変更などは <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> で元に戻す/やり直しができます(直近10回)。</p>
 
   <h2 id="edit">画像を編集する(トリミング・書き込み)</h2>
@@ -379,6 +383,7 @@
     <li><strong>閉じる</strong>: 画像の外(暗い所)をクリック、または「✓ 完了」・✕・<kbd>Esc</kbd> のどれでも保存して閉じます。‹ › で前後の画像へ移ると、今の画像の編集を保存して次の画像でも編集を続けられます。確定した編集は、一覧の <kbd>Ctrl</kbd>+<kbd>Z</kbd> でも元に戻せます。</li>
     <li>書き込みは元の画像を基準に保存しているので、あとから開き直して動かす・消す・色やサイズを変えることができます。一度トリミングすると、他の画像の行に<strong>🔁前回の範囲</strong>ボタンが現れ、編集画面を開かずに同じ比率の範囲を適用できます。</li>
   </ul>
+  <figure class="shot"><img src="help-images/gif-edit.gif" alt="画像の編集の操作" loading="lazy"><figcaption>▶ 矢印を引く → 👆選択で先端の●を動かして調整 → 番号 → ぼかし → 完了</figcaption></figure>
   <figure class="shot"><img src="help-images/image-edit.png" alt="画像の編集画面"></figure>
 
   <h2 id="save">保存・共有する</h2>
