@@ -4779,6 +4779,11 @@
   function edDrawAnnot(g, a, src){
     const lw = edBaseW(src) * a.w;
     g.save(); g.lineCap = "round"; g.lineJoin = "round";
+    const base = g.getTransform();
+    if(a.r && ED_ROT_TYPES.includes(a.type)){ // 回転は囲む四角の中心まわり
+      const [cx, cy] = edCenter(a, src);
+      g.translate(cx, cy); g.rotate(a.r * Math.PI / 180); g.translate(-cx, -cy);
+    }
     if(a.type === "arrow"){
       const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1), head = lw * 4.5;
       g.strokeStyle = a.color; g.fillStyle = a.color; g.lineWidth = lw;
@@ -4813,9 +4818,11 @@
       if(w >= 2 && h >= 2){
         const r = Math.max(4, edBaseW(src) * a.w * 1.6);
         g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+        g.setTransform(base); // 回転していても、ぼかす画像そのものは回さない(枠の形だけ回す)
         g.filter = `blur(${r}px)`;
         const m = Math.ceil(r * 2); // 枠の外の画素も少し使ってぼかし、縁が白っぽくならないようにする
-        g.drawImage(src, x - m, y - m, w + m * 2, h + m * 2, x - m, y - m, w + m * 2, h + m * 2);
+        const bb = a.r ? edAABB(a, src) : { x, y, w, h };
+        g.drawImage(src, bb.x - m, bb.y - m, bb.w + m * 2, bb.h + m * 2, bb.x - m, bb.y - m, bb.w + m * 2, bb.h + m * 2);
         g.filter = "none"; g.restore();
       }
     }else if(a.type === "rect"){
@@ -5000,14 +5007,22 @@
     if(edDraft){ edG.save(); edG.translate(-edView.ox, -edView.oy); edDrawAnnot(edG, edDraft, src); edG.restore(); }
     if(edTool === "select"){
       edG.save(); edG.setLineDash([8, 6]); edG.strokeStyle = "#3b82f6"; edG.lineWidth = Math.max(2, img.width / 600);
-      edSel.forEach((i) => { const a = edItem.annots[i]; if(!a) return; const b = edBBox(a); edG.strokeRect(b.x - edView.ox - 6, b.y - edView.oy - 6, b.w + 12, b.h + 12); });
+      edSel.forEach((i) => { const a = edItem.annots[i]; if(!a) return; const b = edBBox(a);
+        edG.save(); if(a.r && ED_ROT_TYPES.includes(a.type)){ const cx = b.x + b.w / 2 - edView.ox, cy = b.y + b.h / 2 - edView.oy; edG.translate(cx, cy); edG.rotate(a.r * Math.PI / 180); edG.translate(-cx, -cy); }
+        edG.strokeRect(b.x - edView.ox - 6, b.y - edView.oy - 6, b.w + 12, b.h + 12); edG.restore(); });
       if(edSel.size === 1){ // 端点・角のつまみ(トリミング枠と同じ見た目)
         const r = edCanvas.getBoundingClientRect(), k = r.width ? edCanvas.width / r.width : 1;
         edG.setLineDash([]);
-        edAnnotHandles(edItem.annots[[...edSel][0]]).forEach(([x, y]) => {
+        const sa = edItem.annots[[...edSel][0]];
+        edAnnotHandles(sa).forEach(([x, y]) => {
           edG.beginPath(); edG.arc(x - edView.ox, y - edView.oy, 7 * k, 0, Math.PI * 2);
           edG.fillStyle = "#4f8cff"; edG.fill(); edG.lineWidth = 2 * k; edG.strokeStyle = "#fff"; edG.stroke();
         });
+        if(sa && ED_ROT_TYPES.includes(sa.type)){ // 回転のつまみ(白い●と、上辺の中央からの線)
+          const b = edBBox(sa), top = edRotPt([b.x + b.w / 2, b.y], [b.x + b.w / 2, b.y + b.h / 2], sa.r || 0), [rx, ry] = edRotHandle(sa, k);
+          edG.beginPath(); edG.moveTo(top[0] - edView.ox, top[1] - edView.oy); edG.lineTo(rx - edView.ox, ry - edView.oy); edG.lineWidth = 2 * k; edG.strokeStyle = "#4f8cff"; edG.stroke();
+          edG.beginPath(); edG.arc(rx - edView.ox, ry - edView.oy, 7 * k, 0, Math.PI * 2); edG.fillStyle = "#fff"; edG.fill(); edG.lineWidth = 2.5 * k; edG.strokeStyle = "#4f8cff"; edG.stroke();
+        }
       }
       if(edDrag && edDrag.kind === "marquee"){
         edG.setLineDash([4, 4]); edG.fillStyle = "rgba(59,130,246,.12)";
@@ -5042,12 +5057,31 @@
   }
   const edHandles = (c) => [[c.x, c.y], [c.x + c.w / 2, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h / 2], [c.x + c.w, c.y + c.h], [c.x + c.w / 2, c.y + c.h], [c.x, c.y + c.h], [c.x, c.y + c.h / 2]];
   function edPos(e){ const r = edCanvas.getBoundingClientRect(), k = edCanvas.width / r.width; return { x: (e.clientX - r.left) * k + edView.ox, y: (e.clientY - r.top) * k + edView.oy, k }; }
-  function edBBox(a){
+  // 回転できる書き込み(線・矢印・マーカーは端点で向きを変えられるので対象外、番号は丸なので対象外)
+  const ED_ROT_TYPES = ["rect", "mosaic", "fill", "text"];
+  function edCenter(a, src){ const b = edBBox(a, src); return [b.x + b.w / 2, b.y + b.h / 2]; }
+  // 点 q を中心 c のまわりに deg 度回す
+  function edRotPt(q, c, deg){ const t = deg * Math.PI / 180, cs = Math.cos(t), sn = Math.sin(t), dx = q[0] - c[0], dy = q[1] - c[1]; return [c[0] + dx * cs - dy * sn, c[1] + dx * sn + dy * cs]; }
+  // 回転を含めた、画面上で占める四角(範囲選択・ぼかしの元画像の範囲用)
+  function edAABB(a, src){
+    const b = edBBox(a, src);
+    if(!a.r || !ED_ROT_TYPES.includes(a.type)) return b;
+    const c = [b.x + b.w / 2, b.y + b.h / 2];
+    const pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map((q) => edRotPt(q, c, a.r));
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+  // 画面上の点を、回転した書き込みの元の向き(回転前)の座標へ
+  function edToLocal(p, a){ if(!a.r || !ED_ROT_TYPES.includes(a.type)) return p; const q = edRotPt([p.x, p.y], edCenter(a), -a.r); return { ...p, x: q[0], y: q[1] }; }
+  // 回転のつまみ(上辺の中央から少し上)。k = 画面1pxあたりの画像のpx
+  function edRotHandle(a, k){ const b = edBBox(a); return edRotPt([b.x + b.w / 2, b.y - 26 * k], [b.x + b.w / 2, b.y + b.h / 2], a.r || 0); }
+  function edBBox(a, src){
+    src = src || edItem.src;
     if(a.type === "arrow" || a.type === "line") return { x: Math.min(a.x1, a.x2), y: Math.min(a.y1, a.y2), w: Math.abs(a.x2 - a.x1), h: Math.abs(a.y2 - a.y1) };
-    if(a.type === "num"){ const r = edBaseW(edItem.src) * (4 + a.w * 2.5); return { x: a.x - r, y: a.y - r, w: r * 2, h: r * 2 }; }
+    if(a.type === "num"){ const r = edBaseW(src) * (4 + a.w * 2.5); return { x: a.x - r, y: a.y - r, w: r * 2, h: r * 2 }; }
     if(a.type === "rect" || a.type === "mosaic" || a.type === "fill") return { x: Math.min(a.x, a.x + a.w2), y: Math.min(a.y, a.y + a.h2), w: Math.abs(a.w2), h: Math.abs(a.h2) };
     if(a.type === "marker"){ const xs = a.pts.map((p) => p[0]), ys = a.pts.map((p) => p[1]); return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }
-    const size = edBaseW(edItem.src) * (6 + a.w * 4), lines = a.text.split("\n");
+    const size = edBaseW(src) * (6 + a.w * 4), lines = a.text.split("\n");
     edG.save(); edG.font = `bold ${size}px sans-serif`;
     const w = Math.max(...lines.map((l) => edG.measureText(l).width)); edG.restore();
     return { x: a.x, y: a.y, w, h: lines.length * size * 1.25 };
@@ -5060,7 +5094,7 @@
         if(edSegDist(p, a) <= pad + edBaseW(edItem.src) * a.w * (a.type === "arrow" ? 2 : 0.5)) return i;
         continue;
       }
-      const b = edBBox(a); if(p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad) return i;
+      const b = edBBox(a), q = edToLocal(p, a); if(q.x >= b.x - pad && q.x <= b.x + b.w + pad && q.y >= b.y - pad && q.y <= b.y + b.h + pad) return i;
     }
     return -1;
   }
@@ -5073,7 +5107,7 @@
   function edAnnotHandles(a){
     if(!a) return [];
     if(a.type === "arrow" || a.type === "line") return [[a.x1, a.y1], [a.x2, a.y2]];
-    if(a.type === "rect" || a.type === "mosaic" || a.type === "fill") return edHandles(edBBox(a));
+    if(a.type === "rect" || a.type === "mosaic" || a.type === "fill"){ const b = edBBox(a), c = [b.x + b.w / 2, b.y + b.h / 2]; return edHandles(b).map((q) => a.r ? edRotPt(q, c, a.r) : q); }
     if(edStraightMarker(a)) return a.pts.map((q) => [q[0], q[1]]);
     return [];
   }
@@ -5081,7 +5115,8 @@
   function edStraightMarker(a){ return a.type === "marker" && a.pts.length === 2 && (a.pts[0][1] === a.pts[1][1] || a.pts[0][0] === a.pts[1][0]); }
   function edAnnotHandleHit(p){
     if(edSel.size !== 1) return -1;
-    const i = [...edSel][0], tol = 10 * p.k;
+    const i = [...edSel][0], tol = 10 * p.k, a = edItem.annots[i];
+    if(a && ED_ROT_TYPES.includes(a.type)){ const [rx, ry] = edRotHandle(a, p.k); if(Math.hypot(p.x - rx, p.y - ry) <= tol) return { i, hi: "rot" }; }
     const hi = edAnnotHandles(edItem.annots[i]).findIndex(([x, y]) => Math.abs(p.x - x) <= tol && Math.abs(p.y - y) <= tol);
     return hi >= 0 ? { i, hi } : -1;
   }
@@ -5177,7 +5212,7 @@
       if(edTool === "select" && !edSpaceDown){
         const hh = edAnnotHandleHit(edHover);
         const ha = hh !== -1 && edItem.annots[hh.i];
-        edCanvas.style.cursor = ha ? (edStraightMarker(ha) ? (ha.pts[0][1] === ha.pts[1][1] ? "ew-resize" : "ns-resize") : edAnnotHandles(ha).length === 2 ? "crosshair" : ED_HANDLE_CURSORS[hh.hi]) : edHitTest(edHover) >= 0 ? "move" : "";
+        edCanvas.style.cursor = ha && hh.hi === "rot" ? "grab" : ha ? (edStraightMarker(ha) ? (ha.pts[0][1] === ha.pts[1][1] ? "ew-resize" : "ns-resize") : edAnnotHandles(ha).length === 2 ? "crosshair" : ED_HANDLE_CURSORS[hh.hi]) : edHitTest(edHover) >= 0 ? "move" : "";
       }
       if(!["crop", "select", "mosaic", "fill"].includes(edTool)) edDraw();
       return;
@@ -5196,7 +5231,13 @@
       edItem.crop = { x: Math.round(x), y: Math.round(y), w: Math.round(x2 - x), h: Math.round(y2 - y) };
     }else if(edDrag.kind === "annotHandle"){
       const a = edItem.annots[edDrag.i], a0 = edDrag.a0, hi = edDrag.hi;
-      if(a.type === "marker"){ // まっすぐなマーカーは向き(水平/垂直)を保ったまま端を動かす
+      if(hi === "rot"){ // 中心から見た向きで回す(Shift で15°刻み)
+        const [cx, cy] = edCenter(a0);
+        let deg = Math.atan2(p.y - cy, p.x - cx) * 180 / Math.PI + 90;
+        if(e.shiftKey) deg = Math.round(deg / 15) * 15;
+        deg = ((deg % 360) + 540) % 360 - 180;
+        if(Math.abs(deg) < 0.5) delete a.r; else a.r = Math.round(deg * 10) / 10;
+      }else if(a.type === "marker"){ // まっすぐなマーカーは向き(水平/垂直)を保ったまま端を動かす
         const horiz = a0.pts[0][1] === a0.pts[1][1];
         a.pts = a0.pts.map((q, j) => j === hi ? (horiz ? [p.x, q[1]] : [q[0], p.y]) : [q[0], q[1]]);
       }else if(a.type === "arrow" || a.type === "line"){
@@ -5208,10 +5249,13 @@
         }
         if(hi === 0){ a.x1 = x; a.y1 = y; } else { a.x2 = x; a.y2 = y; }
       }else{
-        const b = edBBox(a0); let x = b.x, y = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
-        if([0, 6, 7].includes(hi)) x = Math.min(p.x, x2 - 4); if([2, 3, 4].includes(hi)) x2 = Math.max(p.x, x + 4);
-        if([0, 1, 2].includes(hi)) y = Math.min(p.y, y2 - 4); if([4, 5, 6].includes(hi)) y2 = Math.max(p.y, y + 4);
-        a.x = x; a.y = y; a.w2 = x2 - x; a.h2 = y2 - y;
+        // 回転しているときは元の向きの座標で大きさを変え、反対側の角が動かないよう中心を置き直す
+        const b = edBBox(a0), c0 = [b.x + b.w / 2, b.y + b.h / 2], q = a0.r ? edRotPt([p.x, p.y], c0, -a0.r) : [p.x, p.y];
+        let x = b.x, y = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+        if([0, 6, 7].includes(hi)) x = Math.min(q[0], x2 - 4); if([2, 3, 4].includes(hi)) x2 = Math.max(q[0], x + 4);
+        if([0, 1, 2].includes(hi)) y = Math.min(q[1], y2 - 4); if([4, 5, 6].includes(hi)) y2 = Math.max(q[1], y + 4);
+        const w = x2 - x, h = y2 - y, nc = a0.r ? edRotPt([x + w / 2, y + h / 2], c0, a0.r) : [x + w / 2, y + h / 2];
+        a.x = nc[0] - w / 2; a.y = nc[1] - h / 2; a.w2 = w; a.h2 = h;
       }
     }else if(edDrag.kind === "move"){
       edSel.forEach((i) => edMoveAnnot(edItem.annots[i], p.x - edDrag.lx, p.y - edDrag.ly)); edDrag.lx = p.x; edDrag.ly = p.y; edDrag.moved = true;
@@ -5242,7 +5286,7 @@
     if(edDrag.kind === "annotHandle" && JSON.stringify(edDrag.a0) === JSON.stringify(edItem.annots[edDrag.i])) edUndoStack.pop();
     if(edDrag.kind === "marquee"){
       const x1 = Math.min(edDrag.x0, edDrag.x1), y1 = Math.min(edDrag.y0, edDrag.y1), x2 = Math.max(edDrag.x0, edDrag.x1), y2 = Math.max(edDrag.y0, edDrag.y1);
-      edItem.annots.forEach((a, i) => { const b = edBBox(a); if(b.x <= x2 && b.x + b.w >= x1 && b.y <= y2 && b.y + b.h >= y1) edSel.add(i); }); // 少しでも掛かっていれば選択
+      edItem.annots.forEach((a, i) => { const b = edAABB(a); if(b.x <= x2 && b.x + b.w >= x1 && b.y <= y2 && b.y + b.h >= y1) edSel.add(i); }); // 少しでも掛かっていれば選択
     }
     if(edDrag.kind.startsWith("crop")){
       const prev = JSON.parse(edUndoStack[edUndoStack.length - 1]);
@@ -5394,7 +5438,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-01"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-01.2"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5457,7 +5501,8 @@
     ["v06_2026-11-30.4","資料の日付: 指定していないときは開いた日ではなく、最初に記録した日で固定(全削除した後は開いた日)"],
     ["v06_2026-11-30.5",["保存状態の表示: 件数の横に「✅ 保存済み 日時」/「● 未保存の変更あり」(保存済みにマウスを乗せるとファイル名)","未保存の変更があるときは、全削除の確認で知らせる・ブラウザのタブ名の先頭に ●"]],
     ["v06_2026-11-30.6","メモへの貼り付け: 太字・取り消し線・下線・文字色(赤/青/緑に寄せる)・黄色系の背景(マーカー)・リンクを残し、文字の大きさ・フォントなど余計な装飾は捨てる"],
-    ["v06_2026-12-01","メモへの貼り付け: Ctrl+Shift+V は装飾を変換せず文字だけで貼り付け"]
+    ["v06_2026-12-01","メモへの貼り付け: Ctrl+Shift+V は装飾を変換せず文字だけで貼り付け"],
+    ["v06_2026-12-01.2","画像の編集: 枠・ぼかし・塗り潰し・文字を回転(👆選択で1つ選ぶと上に白い● → ドラッグで回す、Shift で15°刻み)。回転したまま大きさの変更・移動も可"]
   ];
 
   const verLabel = $("verLabel");
