@@ -239,6 +239,42 @@ test('画像の編集: 回転(枠・文字・ぼかし)・回転したまま大�
   const f = await exportHtml(page, 'rot.html'); ok(exportData(f).data.length === 2, '回転を含めて書き出せる');
 });
 
+test('画像の編集: 描いた直後の調整・キーで道具・Ctrl で一時選択・右クリックで切り替え', async ({ page }) => {
+  await seed(page, [{ m: 'H' }, { s: 1, m: 'x' }]);
+  await page.click(item(2, '.btn-crop')); await page.waitForTimeout(600);
+  const P = (x, y) => page.evaluate(([x, y]) => { const c = document.getElementById('edCanvas'), r = c.getBoundingClientRect(); return [r.left + x * r.width / c.width, r.top + y * r.height / c.height]; }, [x, y]);
+  const drag = async (a, b) => { await page.mouse.move(...await P(...a)); await page.mouse.down(); await page.mouse.move(...await P(...b), { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(150); };
+  const tool = () => page.evaluate(() => document.querySelector('#edTools [data-tool].on').dataset.tool);
+  await page.keyboard.press('a'); eq(await tool(), 'arrow', 'A キーで矢印');
+  await drag([200, 300], [400, 200]);
+  await drag([400, 200], [450, 150]); // 道具は矢印のまま、先端の●で調整
+  await drag([500, 400], [650, 350]); // ●以外は次の矢印
+  await page.keyboard.press('r'); eq(await tool(), 'rect', 'R キーで枠');
+  await drag([100, 100], [180, 160]);
+  await page.keyboard.down('Control'); await page.mouse.click(...await P(300, 250)); await page.keyboard.up('Control'); await page.waitForTimeout(150); // Ctrl で1本目を選ぶ
+  await page.keyboard.press('Delete'); await page.waitForTimeout(150);
+  eq(await tool(), 'rect', 'Ctrl を離せば元の道具のまま');
+  await page.mouse.click(...await P(600, 450), { button: 'right' }); await page.waitForTimeout(150);
+  eq(await tool(), 'select', '右クリックで選択へ');
+  await page.mouse.click(...await P(600, 450), { button: 'right' }); await page.waitForTimeout(150);
+  eq(await tool(), 'rect', 'もう一度右クリックで直前の道具へ');
+  await page.click('#edDone'); await page.waitForTimeout(700);
+  const an = (await dbAll(page))[1].annots;
+  eq(an.map((a) => a.type), ['arrow', 'rect'], '1本目は Ctrl 選択+Delete で削除、2本目と枠が残る');
+  eq([an[0].x1, an[0].y1], [500, 400], '残った矢印は2本目');
+});
+
+test('画像の編集: 描いた直後の調整(先端を動かす)', async ({ page }) => {
+  await seed(page, [{ m: 'H' }, { s: 1, m: 'x' }]);
+  await page.click(item(2, '.btn-crop')); await page.waitForTimeout(600);
+  const P = (x, y) => page.evaluate(([x, y]) => { const c = document.getElementById('edCanvas'), r = c.getBoundingClientRect(); return [r.left + x * r.width / c.width, r.top + y * r.height / c.height]; }, [x, y]);
+  const drag = async (a, b) => { await page.mouse.move(...await P(...a)); await page.mouse.down(); await page.mouse.move(...await P(...b), { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(150); };
+  await page.keyboard.press('l'); await drag([200, 300], [400, 200]); await drag([400, 200], [450, 150]);
+  await page.click('#edDone'); await page.waitForTimeout(700);
+  const an = (await dbAll(page))[1].annots;
+  eq(an.length, 1, '線は1本だけ'); eq([Math.round(an[0].x2), Math.round(an[0].y2)], [450, 150], '先端が動いた');
+});
+
 test('書き出し: 内容・メタ・ぼかしとトリミングの焼き込み・書き出しHTMLが動く', async ({ page, ctx }) => {
   await seed(page, [{ m: '議題' }, { s: 0, m: 'メモ' }, { s: 1, m: '' }, { m: 'メモ行', h: false }], { 'smart-capture-memo-export-title': '定例_週次', 'smart-capture-memo-export-date': '2026-12-01' });
   await page.evaluate(async () => { const r = await new Promise((res) => { const q = indexedDB.open('smart-capture-memo-db', 3); q.onsuccess = () => res(q.result); });

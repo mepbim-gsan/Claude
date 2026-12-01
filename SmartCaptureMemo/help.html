@@ -378,6 +378,8 @@
     </li>
     <li><strong>あとから調整</strong>: 👆選択で1つだけ選ぶと端点・角に ● が出ます。線・矢印は始点/終点で向きや長さを(<kbd>Shift</kbd> で水平・垂直・45°)、枠・ぼかし・塗り潰しは大きさを、<kbd>Shift</kbd> で引いたまっすぐなマーカーは長さを変えられます。</li>
     <li><strong>回転</strong>: 枠・ぼかし・塗り潰し・文字は、👆選択で1つ選ぶと上に白い ● が出ます。ドラッグで回し、<kbd>Shift</kbd> を押すと15°刻みになります。回したまま ● で大きさを変えたり、移動したりもできます(線・矢印・マーカーは端の ● で向きを変えます)。</li>
+    <li><strong>描いた直後の調整</strong>: 描いた書き込みはそのまま選択された状態になり、道具を切り替えずに ● で端点・大きさ・回転を調整できます(色・サイズの変更、<kbd>Delete</kbd> も効きます)。● 以外の場所をドラッグすると次を描きます。</li>
+    <li><strong>道具の切り替え</strong>: キーで切り替えられます(<kbd>V</kbd> 選択・<kbd>A</kbd> 矢印・<kbd>L</kbd> 線・<kbd>R</kbd> 枠・<kbd>M</kbd> マーカー・<kbd>T</kbd> 文字・<kbd>N</kbd> 番号・<kbd>B</kbd> ぼかし・<kbd>F</kbd> 塗り潰し・<kbd>C</kbd> トリミング)。<kbd>Ctrl</kbd> を押している間は一時的に「選択」(クリックで選ぶ・ドラッグで移動)、右クリックで「選択」と直前の道具を行き来します。</li>
     <li><strong>色・サイズ</strong>: 7色から選びます。サイズはスライダーか <kbd>Ctrl</kbd>+ホイール(0.1ずつ)、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+ホイール(0.5刻み)。マウスの位置に、これから置く大きさの見本が薄く表示されます。</li>
     <li><strong>拡大</strong>: ホイールで拡大縮小、<kbd>Space</kbd>+ドラッグ(または中ボタンのドラッグ)で移動、「⤢ 全体」で元の大きさに戻します。</li>
     <li><strong>元に戻す</strong>: 編集中は ↶ ↷(<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>)。「元の画像に戻す」でトリミングも書き込みも消えます(↶で取り消せます)。</li>
@@ -496,6 +498,7 @@
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>メモの入力中: 装飾を付けず文字だけで貼り付け</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>記録一覧の操作を元に戻す/やり直す(直近10回。削除・並べ替え・メモや見出しの文章・見出し/メモの切り替え・画像の編集・資料タイトルと日付の変更。全削除は対象外)。削除したときの知らせをクリックしても元に戻せます</td></tr>
     <tr><td><kbd>E</kbd></td><td>拡大表示中: その画像を編集(トリミング・書き込み)</td></tr>
+    <tr><td><kbd>V</kbd> <kbd>A</kbd> <kbd>L</kbd> <kbd>R</kbd> <kbd>M</kbd> <kbd>T</kbd> <kbd>N</kbd> <kbd>B</kbd> <kbd>F</kbd> <kbd>C</kbd></td><td>画像の編集中: 道具の切り替え(選択・矢印・線・枠・マーカー・文字・番号・ぼかし・塗り潰し・トリミング)。<kbd>Ctrl</kbd> を押している間は一時的に選択、右クリックで選択と直前の道具を行き来</td></tr>
     <tr><td><kbd>Ctrl</kbd>+ホイール</td><td>画像の編集中: 書き込みのサイズ(<kbd>Shift</kbd>も押すと0.5刻み)。ホイールだけで拡大縮小、<kbd>Space</kbd>+ドラッグで移動</td></tr>
     <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd></td><td>前/次の見出しへ(記録タブ)</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd></td><td>選んでいる行(無ければ現在の見出し)の並び替え。複数選択中は選んだ行をまとめて</td></tr>
