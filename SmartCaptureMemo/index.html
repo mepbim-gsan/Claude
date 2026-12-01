@@ -4968,9 +4968,15 @@
   function edSnapshot(){ return JSON.stringify({ crop: edItem.crop, annots: edItem.annots }); }
   function edRestore(s){ const o = JSON.parse(s); edItem.crop = o.crop; edItem.annots = o.annots; }
   function edPushUndo(){ edUndoStack.push(edSnapshot()); edRedoStack = []; }
+  let edPrevDrawTool = "arrow"; // 右クリックで「選択」から戻る先(直前の道具)
+  // Ctrl(⌘)を押している間は、一時的に「選択」として扱う
+  function edEffTool(e){ return e && (e.ctrlKey || e.metaKey) && edTool !== "crop" ? "select" : edTool; }
+  // 道具のキー(文字の入力中は効かない)
+  const ED_TOOL_KEYS = { v: "select", a: "arrow", l: "line", r: "rect", m: "marker", t: "text", n: "num", b: "mosaic", f: "fill", c: "crop" };
   function edSetTool(t){
     edCommitText();
     edTool = t; edLastTool = t; edCanvas.style.cursor = "";
+    if(t !== "select") edPrevDrawTool = t;
     if(t !== "select") edSel.clear();
     imgEditor.querySelectorAll("#edTools [data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
     imgEditor.classList.toggle("tool-select", t === "select");
@@ -5005,7 +5011,7 @@
     }
     // 下書きは元画像の座標のまま、描く位置だけずらす(ぼかしが元画像の同じ位置を使えるように)
     if(edDraft){ edG.save(); edG.translate(-edView.ox, -edView.oy); edDrawAnnot(edG, edDraft, src); edG.restore(); }
-    if(edTool === "select"){
+    if(edTool === "select" || edSel.size){ // 描いた直後の書き込みも選択の表示(●で調整できる)
       edG.save(); edG.setLineDash([8, 6]); edG.strokeStyle = "#3b82f6"; edG.lineWidth = Math.max(2, img.width / 600);
       edSel.forEach((i) => { const a = edItem.annots[i]; if(!a) return; const b = edBBox(a);
         edG.save(); if(a.r && ED_ROT_TYPES.includes(a.type)){ const cx = b.x + b.w / 2 - edView.ox, cy = b.y + b.h / 2 - edView.oy; edG.translate(cx, cy); edG.rotate(a.r * Math.PI / 180); edG.translate(-cx, -cy); }
@@ -5128,11 +5134,11 @@
   function edSetSize(v, applyToSel){
     edSize = Math.max(0.5, Math.min(8, Math.round(v * 10) / 10));
     $("edSizeRange").value = edSize; $("edSizeLbl").textContent = edSize.toFixed(1);
-    if(applyToSel && edTool === "select" && edSel.size) edSel.forEach((i) => { edItem.annots[i].w = edSize; });
+    if(applyToSel && edSel.size) edSel.forEach((i) => { edItem.annots[i].w = edSize; });
     edDraw();
   }
   $("edSizeRange").addEventListener("input", () => {
-    if(edTool === "select" && edSel.size && !edSizeUndoOpen){ edPushUndo(); edSizeUndoOpen = true; }
+    if(edSel.size && !edSizeUndoOpen){ edPushUndo(); edSizeUndoOpen = true; }
     edSetSize(Number($("edSizeRange").value), true);
   });
   $("edSizeRange").addEventListener("change", () => { edSizeUndoOpen = false; });
@@ -5144,7 +5150,7 @@
     if(!edItem) return;
     e.preventDefault();
     if(e.ctrlKey || e.metaKey){
-      if(edTool === "select" && edSel.size && !edSizeUndoOpen){ edPushUndo(); edSizeUndoOpen = true; }
+      if(edSel.size && !edSizeUndoOpen){ edPushUndo(); edSizeUndoOpen = true; }
       clearTimeout(edSizeUndoTimer); edSizeUndoTimer = setTimeout(() => { edSizeUndoOpen = false; }, 600);
       // Shift 中はブラウザが横スクロール(deltaX)として送るので両方を見る
       const d = e.deltaY || e.deltaX;
@@ -5173,10 +5179,16 @@
   edCanvas.addEventListener("pointerdown", (e) => {
     if(!edItem || e.button !== 0) return;
     const p = edPos(e);
-    if(edTool === "text"){ if(!edTextInput.hidden){ edCommitText(); return; } edOpenText(p, null); e.preventDefault(); return; }
-    if(edTool === "num"){ edPushUndo(); edItem.annots.push({ type: "num", x: p.x, y: p.y, n: edNextNum(), color: edColor, w: edSize, st: edNumOutline ? "o" : undefined }); edDraw(); return; }
+    const tool = edEffTool(e);
+    if(tool !== "select" && tool !== "crop"){ // 描く道具でも、選択中(描いた直後など)の●はそのまま調整できる
+      const hh = edAnnotHandleHit(p);
+      if(hh !== -1){ edCommitText(); edCanvas.setPointerCapture(e.pointerId); edPushUndo(); edDrag = { kind: "annotHandle", i: hh.i, hi: hh.hi, a0: { ...edItem.annots[hh.i] } }; return; }
+      if(edTextInput.hidden) edSel.clear();
+    }
+    if(tool === "text"){ if(!edTextInput.hidden){ edCommitText(); return; } edOpenText(p, null); e.preventDefault(); return; }
+    if(tool === "num"){ edPushUndo(); edItem.annots.push({ type: "num", x: p.x, y: p.y, n: edNextNum(), color: edColor, w: edSize, st: edNumOutline ? "o" : undefined }); edSel = new Set([edItem.annots.length - 1]); edDraw(); return; }
     edCanvas.setPointerCapture(e.pointerId);
-    if(edTool === "crop"){
+    if(tool === "crop"){
       const c = edItem.crop, hit = edCropHit(p);
       edPushUndo();
       if(hit.kind === "handle") edDrag = { kind: "cropHandle", hi: hit.hi, c0: { ...c } };
@@ -5184,7 +5196,7 @@
       else edDrag = { kind: "cropNew", sx: p.x, sy: p.y };
       return;
     }
-    if(edTool === "select"){
+    if(tool === "select"){
       const hh = edAnnotHandleHit(p);
       if(hh !== -1){ edPushUndo(); edDrag = { kind: "annotHandle", i: hh.i, hi: hh.hi, a0: { ...edItem.annots[hh.i] } }; return; }
       const hit = edHitTest(p);
@@ -5209,10 +5221,11 @@
     if(!edDrag){
       edHover = edPos(e);
       if(edTool === "crop" && !edSpaceDown){ const h = edCropHit(edHover); edCanvas.style.cursor = h.kind === "handle" ? ED_HANDLE_CURSORS[h.hi] : h.kind === "move" ? "move" : ""; }
-      if(edTool === "select" && !edSpaceDown){
+      const htool = edEffTool(e);
+      if(htool !== "crop" && !edSpaceDown){ // 選択(Ctrl 中を含む)は●と書き込みの上、描く道具は選択中の●の上だけカーソルを変える
         const hh = edAnnotHandleHit(edHover);
         const ha = hh !== -1 && edItem.annots[hh.i];
-        edCanvas.style.cursor = ha && hh.hi === "rot" ? "grab" : ha ? (edStraightMarker(ha) ? (ha.pts[0][1] === ha.pts[1][1] ? "ew-resize" : "ns-resize") : edAnnotHandles(ha).length === 2 ? "crosshair" : ED_HANDLE_CURSORS[hh.hi]) : edHitTest(edHover) >= 0 ? "move" : "";
+        edCanvas.style.cursor = ha && hh.hi === "rot" ? "grab" : ha ? (edStraightMarker(ha) ? (ha.pts[0][1] === ha.pts[1][1] ? "ew-resize" : "ns-resize") : edAnnotHandles(ha).length === 2 ? "crosshair" : ED_HANDLE_CURSORS[hh.hi]) : htool === "select" && edHitTest(edHover) >= 0 ? "move" : "";
       }
       if(!["crop", "select", "mosaic", "fill"].includes(edTool)) edDraw();
       return;
@@ -5280,7 +5293,7 @@
     if(!edItem || !edDrag) return;
     if(edDrag.kind === "draw" && edDraft){
       const b = edBBox(edDraft);
-      if(b.w + b.h > 6){ edPushUndo(); delete edDraft.sx; delete edDraft.sy; edItem.annots.push(edDraft); }
+      if(b.w + b.h > 6){ edPushUndo(); delete edDraft.sx; delete edDraft.sy; edItem.annots.push(edDraft); edSel = new Set([edItem.annots.length - 1]); } // 描いたものを選択状態に(そのまま●で調整できる)
     }
     if(edDrag.kind === "move" && !edDrag.moved) edUndoStack.pop(); // クリックしただけ(動かしていない)は記録しない
     if(edDrag.kind === "annotHandle" && JSON.stringify(edDrag.a0) === JSON.stringify(edItem.annots[edDrag.i])) edUndoStack.pop();
@@ -5326,13 +5339,24 @@
     edTextInput.hidden = true;
     if(edTextCtx.editIdx != null){ edPushUndo(); if(t) edItem.annots[edTextCtx.editIdx].text = t; else edItem.annots.splice(edTextCtx.editIdx, 1); }
     else if(t){ edPushUndo(); edItem.annots.push({ type: "text", x: edTextCtx.x, y: edTextCtx.y, text: t, color: edTextCtx.color, w: edTextCtx.w }); }
-    edTextCtx = null; edSel.clear(); edDraw();
+    const keep = edTextCtx.editIdx != null ? (t ? edTextCtx.editIdx : null) : (t ? edItem.annots.length - 1 : null);
+    edTextCtx = null; edSel = keep != null ? new Set([keep]) : new Set(); edDraw();
   }
   edTextInput.addEventListener("keydown", (e) => {
     e.stopPropagation(); // 入力中のキー(Space・Ctrl+Z など)を編集画面やキャプチャの操作に渡さない
     if(e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); edCommitText(); }
     else if(e.key === "Escape"){ e.preventDefault(); edCommitText(); } // Esc でも入力した文字は残す
   });
+
+  // 右クリックで「選択」と直前の道具を行き来する(選択中の書き込みはそのまま)
+  edCanvas.addEventListener("contextmenu", (e) => {
+    if(!edItem) return;
+    e.preventDefault();
+    const keep = new Set(edSel);
+    imgEditor.querySelector(`#edTools [data-tool="${edTool === "select" ? edPrevDrawTool : "select"}"]`).click();
+    if(edTool === "select"){ edSel = keep; edDraw(); }
+  });
+  Object.entries(ED_TOOL_KEYS).forEach(([key, tool]) => { const b = imgEditor.querySelector(`#edTools [data-tool="${tool}"]`); if(b) b.title += `(${key.toUpperCase()} キー)`; });
 
   // ---------- ボタン・キー ----------
   imgEditor.querySelectorAll("#edTools [data-tool]").forEach((b) => b.addEventListener("click", () => {
@@ -5353,7 +5377,7 @@
     const b = e.target.closest("[data-color]"); if(!b) return;
     edColor = b.dataset.color;
     imgEditor.querySelectorAll(".edColor").forEach((x) => x.classList.toggle("on", x === b));
-    if(edTool === "select" && edSel.size){ edPushUndo(); edSel.forEach((i) => { edItem.annots[i].color = edColor; }); }
+    if(edSel.size){ edPushUndo(); edSel.forEach((i) => { edItem.annots[i].color = edColor; }); }
     edDraw();
   });
   imgEditor.querySelector(".edColor").classList.add("on");
@@ -5394,6 +5418,7 @@
     if(mod && k === "y"){ e.preventDefault(); edRedo(); return; }
     if(mod && k === "a" && edTool === "select"){ e.preventDefault(); edSel = new Set(edItem.annots.map((_, i) => i)); edDraw(); return; }
     if(e.key === "Delete" || e.key === "Backspace"){ e.preventDefault(); edDeleteSel(); return; }
+    if(!mod && !e.altKey && ED_TOOL_KEYS[k] && !e.repeat){ e.preventDefault(); imgEditor.querySelector(`#edTools [data-tool="${ED_TOOL_KEYS[k]}"]`).click(); return; }
     if(e.key === "Escape"){ closeImageEditor(true); return; } // 編集は常に保存(あとで消す・一覧の Ctrl+Z で戻すことができるため)
   }, true);
   document.addEventListener("keyup", (e) => { if(e.code === "Space" && edSpaceDown){ edSpaceDown = false; edCanvas.style.cursor = ""; } }, true);
@@ -5438,7 +5463,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-01.2"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-01.3"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5502,7 +5527,8 @@
     ["v06_2026-11-30.5",["保存状態の表示: 件数の横に「✅ 保存済み 日時」/「● 未保存の変更あり」(保存済みにマウスを乗せるとファイル名)","未保存の変更があるときは、全削除の確認で知らせる・ブラウザのタブ名の先頭に ●"]],
     ["v06_2026-11-30.6","メモへの貼り付け: 太字・取り消し線・下線・文字色(赤/青/緑に寄せる)・黄色系の背景(マーカー)・リンクを残し、文字の大きさ・フォントなど余計な装飾は捨てる"],
     ["v06_2026-12-01","メモへの貼り付け: Ctrl+Shift+V は装飾を変換せず文字だけで貼り付け"],
-    ["v06_2026-12-01.2","画像の編集: 枠・ぼかし・塗り潰し・文字を回転(👆選択で1つ選ぶと上に白い● → ドラッグで回す、Shift で15°刻み)。回転したまま大きさの変更・移動も可"]
+    ["v06_2026-12-01.2","画像の編集: 枠・ぼかし・塗り潰し・文字を回転(👆選択で1つ選ぶと上に白い● → ドラッグで回す、Shift で15°刻み)。回転したまま大きさの変更・移動も可"],
+    ["v06_2026-12-01.3",["画像の編集: 描いた直後は選択状態になり、道具を切り替えずに ● で調整できる(色・サイズ・Delete も効く)","道具をキーで切り替え(V 選択・A 矢印・L 線・R 枠・M マーカー・T 文字・N 番号・B ぼかし・F 塗り潰し・C トリミング)","Ctrl を押している間は一時的に選択、右クリックで選択と直前の道具を行き来"]]
   ];
 
   const verLabel = $("verLabel");
