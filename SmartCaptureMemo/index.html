@@ -5356,7 +5356,7 @@
     imgEditor.querySelector(`#edTools [data-tool="${edTool === "select" ? edPrevDrawTool : "select"}"]`).click();
     if(edTool === "select"){ edSel = keep; edDraw(); }
   });
-  Object.entries(ED_TOOL_KEYS).forEach(([key, tool]) => { const b = imgEditor.querySelector(`#edTools [data-tool="${tool}"]`); if(b) b.title += `(${key.toUpperCase()} キー)`; });
+  Object.entries(ED_TOOL_KEYS).forEach(([key, tool]) => { const b = imgEditor.querySelector(`#edTools [data-tool="${tool}"]`); if(b) b.title += `\n⌨ ショートカット: ${key.toUpperCase()} キー`; }); // 説明の次の行に分けて、ショートカットと分かるように
 
   // ---------- ボタン・キー ----------
   imgEditor.querySelectorAll("#edTools [data-tool]").forEach((b) => b.addEventListener("click", () => {
@@ -5463,7 +5463,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-01.3"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5528,7 +5528,8 @@
     ["v06_2026-11-30.6","メモへの貼り付け: 太字・取り消し線・下線・文字色(赤/青/緑に寄せる)・黄色系の背景(マーカー)・リンクを残し、文字の大きさ・フォントなど余計な装飾は捨てる"],
     ["v06_2026-12-01","メモへの貼り付け: Ctrl+Shift+V は装飾を変換せず文字だけで貼り付け"],
     ["v06_2026-12-01.2","画像の編集: 枠・ぼかし・塗り潰し・文字を回転(👆選択で1つ選ぶと上に白い● → ドラッグで回す、Shift で15°刻み)。回転したまま大きさの変更・移動も可"],
-    ["v06_2026-12-01.3",["画像の編集: 描いた直後は選択状態になり、道具を切り替えずに ● で調整できる(色・サイズ・Delete も効く)","道具をキーで切り替え(V 選択・A 矢印・L 線・R 枠・M マーカー・T 文字・N 番号・B ぼかし・F 塗り潰し・C トリミング)","Ctrl を押している間は一時的に選択、右クリックで選択と直前の道具を行き来"]]
+    ["v06_2026-12-01.3",["画像の編集: 描いた直後は選択状態になり、道具を切り替えずに ● で調整できる(色・サイズ・Delete も効く)","道具をキーで切り替え(V 選択・A 矢印・L 線・R 枠・M マーカー・T 文字・N 番号・B ぼかし・F 塗り潰し・C トリミング)","Ctrl を押している間は一時的に選択、右クリックで選択と直前の道具を行き来"]],
+    ["v06_2026-12-02","画像の編集: 道具ボタンの説明で、ショートカットを次の行に「⌨ ショートカット: A キー」と表示"]
   ];
 
   const verLabel = $("verLabel");
