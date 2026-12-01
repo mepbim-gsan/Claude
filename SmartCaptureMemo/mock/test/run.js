@@ -344,6 +344,45 @@ test('保存先フォルダ: フォルダへ保存・フォルダが消えたら
   ok(/見つかりません/.test(await page.textContent('#msgText')), 'フォルダが無い案内');
 }, { http: true });
 
+test('履歴: 消した履歴が他の端末から書き戻されても復活しない(🧹・行の🗑)', async ({ page }) => {
+  await page.evaluate(async () => { const root = await navigator.storage.getDirectory(); for await (const k of root.keys()) await root.removeEntry(k, { recursive: true }); });
+  await seed(page, [{ m: '議題' }], { 'smart-capture-memo-history-range': 'all', 'smart-capture-memo-history-deleted': null });
+  await page.evaluate(async () => { const root = await navigator.storage.getDirectory(); const d = await root.getDirectoryHandle('save', { create: true });
+    await new Promise((res) => { const r = indexedDB.open('smart-capture-memo-db', 3); r.onsuccess = () => { const tx = r.result.transaction(['kv', 'exportHistory'], 'readwrite'); tx.objectStore('kv').put({ key: 'saveDirHandle', value: d }); tx.objectStore('exportHistory').clear(); tx.oncomplete = res; }; }); });
+  await page.reload(); await page.waitForTimeout(500);
+  const save = async (title) => { await page.fill('#exportTitle', title); await page.dispatchEvent('#exportTitle', 'input'); await page.click('#btnExport'); await page.waitForTimeout(1200); };
+  await save('A'); await save('B'); await save('C');
+  const fsread = (name) => page.evaluate(async (name) => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('save'); try{ return await (await (await d.getFileHandle(name)).getFile()).text(); }catch(e){ return null; } }, name);
+  const fswrite = (name, text) => page.evaluate(async ([name, text]) => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('save'); const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close(); }, [name, text]);
+  const stale = await fsread('smart-capture-memo-history.json'); // 他の端末が持っている古い履歴(A・B・C)
+  const files = await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('save'); const a = []; for await (const k of d.keys()) a.push(k); return a; });
+  const fileA = files.find((n) => n.endsWith('_A.html'));
+  await page.evaluate(async (n) => { await (await (await navigator.storage.getDirectory()).getDirectoryHandle('save')).removeEntry(n); }, fileA);
+  await page.click('.tabBtn[data-tab="history"]'); await page.waitForTimeout(300);
+  await page.click('#btnExportHistorySync'); await page.waitForTimeout(800);
+  await page.click('#btnHistoryPurge'); await page.waitForTimeout(500); await page.click('#btnMsgOk'); await page.waitForTimeout(800);
+  const names = () => page.evaluate(() => [...document.querySelectorAll('#exportHistoryList li')].map((li) => li.textContent).join('|'));
+  ok(!/_A/.test(await names()), '🧹で A を削除');
+  // 行の🗑で B を消す(許可済みならすぐフォルダにも反映)
+  await page.evaluate(() => { const li = [...document.querySelectorAll('#exportHistoryList li')].find((l) => /_B/.test(l.textContent)); li.querySelector('.hist-del').click(); });
+  await page.waitForTimeout(1200);
+  ok(!/_B/.test(await names()), '行の🗑で B を削除');
+  const del = JSON.parse(await fsread('smart-capture-memo-history-deleted.json'));
+  eq(Object.keys(del).length, 2, '削除の記録が2件フォルダに残る');
+  // 他の端末(旧版)が古い履歴 JSON を書き戻した状態 → 同期しても復活しない
+  await fswrite('smart-capture-memo-history.json', stale);
+  await page.click('#btnExportHistorySync'); await page.waitForTimeout(1000);
+  const after = await names(); ok(!/_A/.test(after) && !/_B/.test(after) && /_C/.test(after), '同期しても A・B は復活しない: ' + after);
+  // 別の端末: ローカルに A・B が残っている(削除の記録を知らない)→ 同期でこちらからも消える
+  await page.evaluate(async (stale) => { localStorage.removeItem('smart-capture-memo-history-deleted');
+    const rows = JSON.parse(stale); await new Promise((res) => { const r = indexedDB.open('smart-capture-memo-db', 3); r.onsuccess = () => { const tx = r.result.transaction('exportHistory', 'readwrite'); const st = tx.objectStore('exportHistory'); st.clear(); rows.forEach((x) => st.add(x)); tx.oncomplete = res; }; }); }, stale);
+  await page.reload(); await page.waitForTimeout(500); await page.click('.tabBtn[data-tab="history"]'); await page.waitForTimeout(300);
+  await page.click('#btnExportHistorySync'); await page.waitForTimeout(1000);
+  const other = await names(); ok(!/_A/.test(other) && !/_B/.test(other) && /_C/.test(other), '別の端末でも同期で消える: ' + other);
+  const json = JSON.parse(await fsread('smart-capture-memo-history.json'));
+  eq(json.map((e) => e.title).sort(), ['C'], '履歴JSONにも残らない');
+}, { http: true });
+
 test('htmlpreview 互換: script を書き換えた状態でも動く', async ({ browser }) => {
   let s = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   s = s.replace(/<script(\s|>)/gi, '<script type="text/htmlpreview"$1');
