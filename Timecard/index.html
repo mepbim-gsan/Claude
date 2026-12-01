@@ -1014,9 +1014,10 @@ label:first-child{margin-top:0;}
 
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:6px;">
-        <div class="card-title" style="margin-bottom:0;">JOB実績推移</div>
-        <div style="display:flex;gap:6px;">
+        <div class="card-title" style="margin-bottom:0;" id="annual-job-title">JOB実績推移</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" id="btn-annual-bar-percent" class="btn btn-sm btn-ghost" style="font-size:11px;">📊 100%積み上げ</button>
+          <button type="button" id="btn-annual-job-mode-legal" class="btn btn-sm btn-ghost" style="font-size:11px;">労働時間</button>
           <button type="button" id="btn-annual-job-mode-jobno" class="btn btn-sm btn-ghost" style="font-size:11px;">JOBNO</button>
           <button type="button" id="btn-annual-job-mode-cat" class="btn btn-sm btn-primary" style="font-size:11px;">カテゴリ</button>
         </div>
@@ -1248,7 +1249,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v08_2026-10-28';
+const APP_VERSION = 'v09_2026-12-02';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -3612,13 +3613,32 @@ function addWorkItem(){
 }
 window.addEventListener('pointerdown',e=>{if(!e.target.closest?.('.work-cell'))hideWorkTooltip();});
 // ANNUAL
-let annualJobChartMode='category'; // 'jobno' or 'category'
+let annualJobChartMode='category'; // 'legal' / 'jobno' / 'category'
 let annualBarChart=null, annualPieChart=null, annualSelectedMonth=null;
 let _annualChartData=null;
 let annualPieCategory=null; // 円グラフでドリルダウン中のラベル（カテゴリ名またはJOBNO）
 let annualBarPercentMode=false; // Y軸ラベルタップで100%積み上げに切替
 
+// 労働時間モード：月ごとの法定内/法定時間外（日曜=法定休日を除く実労働。月別サマリと同じ計算）と法定限度
+const LEGAL_LABELS=['法定内','法定時間外'];
+const LEGAL_COLORS={'法定内':'#3ecf8e','法定時間外':'#f5a623'};
+function getAnnualLegalData(){
+  const months=[],limits=[];
+  for(let mon=1;mon<=12;mon++){
+    const data=(monthData[getMonthKey(currentYear,mon)]||{}).days||{};
+    let actual=0;
+    for(const [d,obj] of Object.entries(data)){
+      const dow=new Date(currentYear,mon-1,+d).getDay();
+      if(dow!==0)actual+=calcWorkMinutes(obj);
+    }
+    const lim=calcLegalLimit(currentYear,mon),over=Math.max(0,actual-lim);
+    months.push({'法定内':actual-over,'法定時間外':over});
+    limits.push(lim);
+  }
+  return {months,labels:LEGAL_LABELS,limits};
+}
 function getAnnualJobData(mode){
+  if(mode==='legal')return getAnnualLegalData();
   const months=[];
   const keySet=new Set();
   for(let mon=1;mon<=12;mon++){
@@ -3704,7 +3724,7 @@ function _renderAnnualPie(){
       months.forEach(m=>Object.entries(m).forEach(([l,v])=>srcMap[l]=(srcMap[l]||0)+v));
     }
     pieColors=colorMap;
-    if(titleEl)titleEl.innerHTML=scopeLabel+` <span style="font-size:10px;color:var(--text3);">（${isCat?'カテゴリ':'JOBNO'}をタップで内訳）</span>`;
+    if(titleEl)titleEl.innerHTML=scopeLabel+(annualJobChartMode==='legal'?'':` <span style="font-size:10px;color:var(--text3);">（${isCat?'カテゴリ':'JOBNO'}をタップで内訳）</span>`);
   }
   const pieLabels=Object.keys(srcMap).filter(l=>srcMap[l]>0).sort((a,b)=>srcMap[b]-srcMap[a]);
   const pieCtx=document.getElementById('annual-job-pie-chart')?.getContext('2d');
@@ -3747,7 +3767,7 @@ function _renderAnnualPie(){
       options:{
         responsive:true,maintainAspectRatio:false,
         onClick:(e,els)=>{
-          if(annualPieCategory||!els.length)return;
+          if(annualJobChartMode==='legal'||annualPieCategory||!els.length)return;
           annualPieCategory=pieLabels[els[0].index];_renderAnnualPie();
         },
         plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`${ctx.label}: ${ctx.parsed}h`}}}
@@ -3759,7 +3779,7 @@ function _renderAnnualPie(){
     const total=Object.values(srcMap).reduce((s,v)=>s+v,0);
     legendEl.innerHTML=pieLabels.map(l=>{
       const pct=total>0?Math.round((srcMap[l]||0)/total*100):0;
-      const drillable=!annualPieCategory;
+      const drillable=annualJobChartMode!=='legal'&&!annualPieCategory;
       return `<span style="display:flex;align-items:center;gap:4px;${drillable?'cursor:pointer;':''}"${drillable?` data-pie-cat="${escapeHtml(l)}"`:''}><span style="width:10px;height:10px;border-radius:50%;background:${pieColors[l]};display:inline-block;flex-shrink:0;"></span>${escapeHtml(l)} ${pct}%</span>`;
     }).join('')||'<span style="color:var(--text3);">データがありません</span>';
     legendEl.querySelectorAll('[data-pie-cat]').forEach(el=>el.addEventListener('click',()=>{annualPieCategory=el.dataset.pieCat;_renderAnnualPie();}));
@@ -3771,13 +3791,15 @@ function renderAnnualJobCharts(){
   const textColor=isDark?'rgba(255,255,255,.7)':'rgba(0,0,0,.6)';
   const gridColor=isDark?'rgba(255,255,255,.08)':'rgba(0,0,0,.08)';
 
-  const {months,labels}=getAnnualJobData(annualJobChartMode);
+  const isLegal=annualJobChartMode==='legal';
+  const {months,labels,limits}=getAnnualJobData(annualJobChartMode);
   const monthLabels=['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+  const titleEl=document.getElementById('annual-job-title');if(titleEl)titleEl.textContent=isLegal?'労働時間推移':'JOB実績推移';
 
   // 色割当
   const palette=WORK_COLORS;
   const colorMap={};
-  labels.forEach((l,i)=>colorMap[l]=annualJobChartMode==='category'?getCategoryColorByName(l):palette[i%palette.length]);
+  labels.forEach((l,i)=>colorMap[l]=isLegal?LEGAL_COLORS[l]:annualJobChartMode==='category'?getCategoryColorByName(l):palette[i%palette.length]);
 
   annualSelectedMonth=null;
   annualPieCategory=null;
@@ -3803,14 +3825,18 @@ function renderAnnualJobCharts(){
           }),
           backgroundColor:colorMap[l],
           stack:'s'
-        }))
+        })).concat(isLegal&&!annualBarPercentMode?[{
+          // 法定限度ライン（実数表示のみ）
+          type:'line',label:'法定限度',data:limits.map(v=>parseFloat((v/60).toFixed(1))),
+          borderColor:'#e05252',backgroundColor:'#e05252',borderWidth:2,borderDash:[5,4],pointRadius:2,stack:'limit',order:-1
+        }]:[])
       },
       options:{
         responsive:true,maintainAspectRatio:false,
         plugins:{
           legend:{display:false},
           tooltip:{callbacks:{label:ctx=>{
-            if(!annualBarPercentMode)return `${ctx.dataset.label}: ${ctx.parsed.y}h`;
+            if(!annualBarPercentMode||ctx.dataset.type==='line')return `${ctx.dataset.label}: ${ctx.parsed.y}h`;
             const hoursTotal=monthTotals[ctx.dataIndex]/60;
             const hours=(hoursTotal*ctx.parsed.y/100).toFixed(1);
             return `${ctx.dataset.label}: ${ctx.parsed.y}% (${hours}h)`;
@@ -4152,17 +4178,13 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   document.getElementById('btn-year-prev').addEventListener('click',()=>{currentYear--;renderAnnualTab();});
   document.getElementById('btn-year-next').addEventListener('click',()=>{currentYear++;renderAnnualTab();});
-  document.getElementById('btn-annual-job-mode-jobno')?.addEventListener('click',()=>{
-    annualJobChartMode='jobno';
-    document.getElementById('btn-annual-job-mode-jobno').className='btn btn-sm btn-primary';
-    document.getElementById('btn-annual-job-mode-cat').className='btn btn-sm btn-ghost';
-    renderAnnualJobCharts();
-  });
-  document.getElementById('btn-annual-job-mode-cat')?.addEventListener('click',()=>{
-    annualJobChartMode='category';
-    document.getElementById('btn-annual-job-mode-jobno').className='btn btn-sm btn-ghost';
-    document.getElementById('btn-annual-job-mode-cat').className='btn btn-sm btn-primary';
-    renderAnnualJobCharts();
+  // 年間推移の表示切替（労働時間／JOBNO／カテゴリ）
+  [['legal','btn-annual-job-mode-legal'],['jobno','btn-annual-job-mode-jobno'],['category','btn-annual-job-mode-cat']].forEach(([mode,id],_,all)=>{
+    document.getElementById(id)?.addEventListener('click',()=>{
+      annualJobChartMode=mode;
+      all.forEach(([m,bid])=>{const b=document.getElementById(bid);if(b)b.className='btn btn-sm '+(m===mode?'btn-primary':'btn-ghost');});
+      renderAnnualJobCharts();
+    });
   });
   document.getElementById('btn-annual-bar-percent')?.addEventListener('click',()=>{
     annualBarPercentMode=!annualBarPercentMode;
