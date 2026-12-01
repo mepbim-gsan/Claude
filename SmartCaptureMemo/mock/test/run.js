@@ -126,6 +126,10 @@ test('メモの貼り付け: 色・太字などは残し、大きさ・フォン
   eq(await paste('<style>.xl1{color:#00B050;font-weight:700} .xl2{font-size:18pt}</style><table><tr><td class="xl1">緑太</td><td class="xl2">普通</td></tr></table>'), '[**緑太**]{green} 普通', 'class の装飾(Excel 風)');
   eq(await paste('<img src="x" onerror="window.__x=1"><script>window.__y=1<\/script><div onclick="1">テキスト</div>'), 'テキスト', '画像・スクリプトは捨てる');
   eq(await page.evaluate(() => [window.__x, window.__y]), [null, null], 'スクリプトが動かない');
+  await page.click(item(2, '.memoPreview')); await page.waitForTimeout(150);
+  await page.evaluate(() => { const ta = document.activeElement; ta.value = ''; ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'V', ctrlKey: true, shiftKey: true, bubbles: true }));
+    const dt = new DataTransfer(); dt.setData('text/html', '<b>太字</b>'); dt.setData('text/plain', '太字'); const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); ta.dispatchEvent(ev); window.__plainDefault = !ev.defaultPrevented; });
+  eq(await page.evaluate(() => window.__plainDefault), true, 'Ctrl+Shift+V は変換しない(ブラウザの文字だけ貼り付けに任せる)');
 });
 
 test('並び替え: Shift+Alt(行・見出しはセクションごと・選択なしは現在の見出し)と Ctrl+Z', async ({ page }) => {

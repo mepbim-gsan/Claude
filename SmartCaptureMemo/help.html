@@ -317,7 +317,7 @@
     <tr><td><span class="iconDots"><i style="--dot:var(--text);"></i><i style="--dot:var(--col-red);"></i><i style="--dot:var(--col-blue);"></i><i style="--dot:var(--col-green);"></i></span></td><td><code>[文字]{red}</code></td><td><span class="col-red">文字</span>(red/blue/green。黒は色を外して標準色に戻す)</td></tr>
     <tr><td><span class="iconChip">🔗</span></td><td><code>[文字](URL)</code></td><td>任意の文字へのリンク(裸のURLは自動でリンク化)</td></tr>
   </table>
-  <p>Webページ・Word・Excel などからコピーして貼り付けると、<strong>太字・取り消し線・下線・文字色・黄色系の背景(マーカー)・リンク</strong>は上の記法に変換して残し、文字の大きさ・フォント・行間などは捨てます。文字色は赤・青・緑のうち近い色になります(黒・灰色は標準色)。アプリによっては装飾を拾えず、文字だけになることがあります。<strong>🧹 クリア</strong>で、太字・取り消し線・下線・マーカー・文字色をまとめて外せます(文字を選択していればその部分、選択していなければメモ全体。リンクは残ります)。</p>
+  <p>Webページ・Word・Excel などからコピーして貼り付けると、<strong>太字・取り消し線・下線・文字色・黄色系の背景(マーカー)・リンク</strong>は上の記法に変換して残し、文字の大きさ・フォント・行間などは捨てます。文字色は赤・青・緑のうち近い色になります(黒・灰色は標準色)。アプリによっては装飾を拾えず、文字だけになることがあります。文字だけで貼り付けたいときは <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>。<strong>🧹 クリア</strong>で、太字・取り消し線・下線・マーカー・文字色をまとめて外せます(文字を選択していればその部分、選択していなければメモ全体。リンクは残ります)。</p>
   <div class="shotRow">
     <figure class="shot"><img src="help-images/memo-preview.png" alt="メモのプレビュー表示"><figcaption>プレビュー表示</figcaption></figure>
     <figure class="shot"><img src="help-images/memo-edit.png" alt="メモの編集中"><figcaption>編集中(装飾ツールバー)</figcaption></figure>
@@ -492,6 +492,7 @@
     <tr><th>キー</th><th>動作</th></tr>
     <tr><td><kbd>Space</kbd></td><td>キャプチャ(入力欄の操作中を除く)</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>クリップボードの画像を貼り付け</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>メモの入力中: 装飾を付けず文字だけで貼り付け</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>記録一覧の操作を元に戻す/やり直す(直近10回。削除・並べ替え・メモや見出しの文章・見出し/メモの切り替え・画像の編集・資料タイトルと日付の変更。全削除は対象外)。削除したときの知らせをクリックしても元に戻せます</td></tr>
     <tr><td><kbd>E</kbd></td><td>拡大表示中: その画像を編集(トリミング・書き込み)</td></tr>
     <tr><td><kbd>Ctrl</kbd>+ホイール</td><td>画像の編集中: 書き込みのサイズ(<kbd>Shift</kbd>も押すと0.5刻み)。ホイールだけで拡大縮小、<kbd>Space</kbd>+ドラッグで移動</td></tr>
