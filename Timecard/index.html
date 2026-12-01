@@ -1249,7 +1249,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-02';
+const APP_VERSION = 'v09_2026-12-02.2';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -3619,20 +3619,20 @@ let _annualChartData=null;
 let annualPieCategory=null; // 円グラフでドリルダウン中のラベル（カテゴリ名またはJOBNO）
 let annualBarPercentMode=false; // Y軸ラベルタップで100%積み上げに切替
 
-// 労働時間モード：月ごとの法定内/法定時間外（日曜=法定休日を除く実労働。月別サマリと同じ計算）と法定限度
-const LEGAL_LABELS=['法定内','法定時間外'];
-const LEGAL_COLORS={'法定内':'#3ecf8e','法定時間外':'#f5a623'};
+// 労働時間モード：月ごとの法定内/法定時間外（日曜を除く実労働。月別サマリと同じ計算）・法定休日（日曜）と法定限度
+const LEGAL_LABELS=['法定内','法定時間外','法定休日'];
+const LEGAL_COLORS={'法定内':'#3ecf8e','法定時間外':'#f5a623','法定休日':'#9b7ede'};
 function getAnnualLegalData(){
   const months=[],limits=[];
   for(let mon=1;mon<=12;mon++){
     const data=(monthData[getMonthKey(currentYear,mon)]||{}).days||{};
-    let actual=0;
+    let actual=0,hol=0;
     for(const [d,obj] of Object.entries(data)){
       const dow=new Date(currentYear,mon-1,+d).getDay();
-      if(dow!==0)actual+=calcWorkMinutes(obj);
+      if(dow!==0)actual+=calcWorkMinutes(obj);else hol+=calcWorkMinutes(obj);
     }
     const lim=calcLegalLimit(currentYear,mon),over=Math.max(0,actual-lim);
-    months.push({'法定内':actual-over,'法定時間外':over});
+    months.push({'法定内':actual-over,'法定時間外':over,'法定休日':hol});
     limits.push(lim);
   }
   return {months,labels:LEGAL_LABELS,limits};
