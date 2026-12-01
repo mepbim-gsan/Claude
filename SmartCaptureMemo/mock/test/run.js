@@ -201,6 +201,44 @@ test('画像の編集: 矢印・端点の調整・ぼかし・トリミング・
   r = (await dbAll(page))[1]; eq((r.annots || []).length, 0, '一覧の Ctrl+Z で編集を取り消し');
 });
 
+test('画像の編集: 回転(枠・文字・ぼかし)・回転したまま大きさ変更・当たり判定', async ({ page }) => {
+  await seed(page, [{ m: 'H' }, { s: 1, m: 'x' }]);
+  await page.click(item(2, '.btn-crop')); await page.waitForTimeout(600);
+  const P = (x, y) => page.evaluate(([x, y]) => { const c = document.getElementById('edCanvas'), r = c.getBoundingClientRect(); return [r.left + x * r.width / c.width, r.top + y * r.height / c.height]; }, [x, y]);
+  const k = await page.evaluate(() => { const c = document.getElementById('edCanvas'); return c.width / c.getBoundingClientRect().width; });
+  const drag = async (a, b, mod) => { await page.mouse.move(...await P(...a)); if(mod) await page.keyboard.down(mod); await page.mouse.down(); await page.mouse.move(...await P(...b), { steps: 10 }); await page.mouse.up(); if(mod) await page.keyboard.up(mod); await page.waitForTimeout(150); };
+  await page.click('#edTools [data-tool="rect"]'); await drag([300, 200], [500, 300]); // 中心 (400,250)、200×100
+  await page.click('#edTools [data-tool="select"]'); await page.mouse.click(...await P(400, 200)); await page.waitForTimeout(150);
+  // 回転のつまみは上辺中央の 26px 上。右へ回して Shift で 90°
+  await drag([400, 200 - 26 * k], [520, 250], 'Shift');
+  await page.click('#edDone'); await page.waitForTimeout(700);
+  let a = (await dbAll(page))[1].annots[0];
+  eq(a.r, 90, '90°に回転(Shift で15°刻み)');
+  eq([Math.round(a.x + a.w2 / 2), Math.round(a.y + a.h2 / 2)], [400, 250], '中心は動かない');
+  await page.click(item(2, '.btn-crop')); await page.waitForTimeout(600);
+  await page.click('#edTools [data-tool="select"]');
+  // 回転後は縦長(幅100×高さ200)。元の上辺(回転後は右辺)の中央 (450,250) で選べ、元の左上の外 (310,210) では選べない
+  await page.mouse.click(...await P(310, 210)); await page.waitForTimeout(150);
+  await page.keyboard.press('Delete'); await page.waitForTimeout(150);
+  await page.mouse.click(...await P(450, 250)); await page.waitForTimeout(150);
+  // 右下の角(元の向きの右下=回転後の左下 (350,350))を外へ引くと大きくなり、反対の角 (450,150) は動かない
+  await drag([350, 350], [330, 380]);
+  await page.click('#edTools [data-tool="text"]'); await page.mouse.click(...await P(100, 400)); await page.waitForTimeout(300); await page.keyboard.type('回転'); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  await page.click('#edTools [data-tool="mosaic"]'); await drag([600, 100], [800, 160]);
+  await page.click('#edTools [data-tool="select"]'); await page.mouse.click(...await P(700, 130)); await page.waitForTimeout(150);
+  await drag([700, 100 - 26 * k], [800, 130], 'Shift');
+  await page.click('#edDone'); await page.waitForTimeout(700);
+  const all = (await dbAll(page))[1].annots;
+  eq(all.length, 3, '何も無い所のクリック+Delete では消えない(当たり判定)');
+  a = all[0];
+  const corner = (a) => { const t = a.r * Math.PI / 180, cx = a.x + a.w2 / 2, cy = a.y + a.h2 / 2, dx = -a.w2 / 2, dy = -a.h2 / 2; return [Math.round(cx + dx * Math.cos(t) - dy * Math.sin(t)), Math.round(cy + dx * Math.sin(t) + dy * Math.cos(t))]; };
+  eq(corner(a), [450, 150], '回転したまま大きさを変えても反対の角(元の左上)は動かない');
+  ok(a.w2 > 200 && a.r === 90, '大きくなり回転は保持');
+  eq(all[1].text, '回転', '文字');
+  eq(all[2].type + ':' + all[2].r, 'mosaic:90', 'ぼかしも回転');
+  const f = await exportHtml(page, 'rot.html'); ok(exportData(f).data.length === 2, '回転を含めて書き出せる');
+});
+
 test('書き出し: 内容・メタ・ぼかしとトリミングの焼き込み・書き出しHTMLが動く', async ({ page, ctx }) => {
   await seed(page, [{ m: '議題' }, { s: 0, m: 'メモ' }, { s: 1, m: '' }, { m: 'メモ行', h: false }], { 'smart-capture-memo-export-title': '定例_週次', 'smart-capture-memo-export-date': '2026-12-01' });
   await page.evaluate(async () => { const r = await new Promise((res) => { const q = indexedDB.open('smart-capture-memo-db', 3); q.onsuccess = () => res(q.result); });
