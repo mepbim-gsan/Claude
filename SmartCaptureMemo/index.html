@@ -2000,18 +2000,18 @@
   // メモ欄(画像メモ・見出し/メモ共通)のツールバー。太字/取り消し線/下線/マーカー/リンク/文字色4色
   const MEMO_TOOLBAR_HTML = `
     <div class="memoToolbar" hidden>
-      <button class="memoToolBtn memoToolBtn-bold" type="button" data-memo-action="bold" title="太字">B</button>
-      <button class="memoToolBtn memoToolBtn-strike" type="button" data-memo-action="strike" title="取り消し線">S</button>
-      <button class="memoToolBtn memoToolBtn-underline" type="button" data-memo-action="underline" title="下線">U</button>
-      <button class="memoToolBtn" type="button" data-memo-action="mark" title="黄色マーカー">🖍</button>
-      <button class="memoToolBtn" type="button" data-memo-action="link" title="リンクを付ける">🔗</button>
+      <button class="memoToolBtn memoToolBtn-bold" type="button" data-memo-action="bold" title="太字(Ctrl+B)">B</button>
+      <button class="memoToolBtn memoToolBtn-strike" type="button" data-memo-action="strike" title="取り消し線(Ctrl+Shift+X)">S</button>
+      <button class="memoToolBtn memoToolBtn-underline" type="button" data-memo-action="underline" title="下線(Ctrl+U)">U</button>
+      <button class="memoToolBtn" type="button" data-memo-action="mark" title="黄色マーカー(Ctrl+Shift+H)">🖍</button>
+      <button class="memoToolBtn" type="button" data-memo-action="link" title="リンクを付ける(Ctrl+K)">🔗</button>
       <span class="memoColorDots">
-        <button class="memoColorDot" type="button" data-memo-color="black" style="--dot:var(--text);" title="黒(標準色)"></button>
-        <button class="memoColorDot" type="button" data-memo-color="red" style="--dot:var(--memo-col-red);" title="赤"></button>
-        <button class="memoColorDot" type="button" data-memo-color="blue" style="--dot:var(--memo-col-blue);" title="青"></button>
-        <button class="memoColorDot" type="button" data-memo-color="green" style="--dot:var(--memo-col-green);" title="緑"></button>
+        <button class="memoColorDot" type="button" data-memo-color="black" style="--dot:var(--text);" title="黒(標準色)(Alt+0)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="red" style="--dot:var(--memo-col-red);" title="赤(Alt+1)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="blue" style="--dot:var(--memo-col-blue);" title="青(Alt+2)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="green" style="--dot:var(--memo-col-green);" title="緑(Alt+3)"></button>
       </span>
-      <button class="memoToolBtn" type="button" data-memo-action="clear" title="書式をクリア(太字・取り消し線・下線・マーカー・文字色を外す。選択範囲、選択していなければメモ全体。リンクは残す)">🧹 クリア</button>
+      <button class="memoToolBtn" type="button" data-memo-action="clear" title="書式をクリア(Ctrl+\\)。太字・取り消し線・下線・マーカー・文字色を外す。選択範囲、選択していなければメモ全体。リンクは残す)">🧹 クリア</button>
     </div>
   `;
 
@@ -2271,6 +2271,27 @@
     memoToolbar.querySelector('[data-memo-action="clear"]').addEventListener("click", () => {
       clearMemoFormatting(textarea);
       handleMemoChanged();
+    });
+    // 装飾のショートカット(ツールバーのボタンと同じ処理)
+    textarea.addEventListener("keydown", (e) => {
+      if(e.isComposing) return;
+      const mod = e.ctrlKey || e.metaKey, k = (e.key || "").toLowerCase();
+      let sel = null;
+      if(mod && !e.altKey){
+        if(!e.shiftKey && k === "b") sel = '[data-memo-action="bold"]';
+        else if(!e.shiftKey && k === "u") sel = '[data-memo-action="underline"]';
+        else if(e.shiftKey && k === "x") sel = '[data-memo-action="strike"]';
+        else if(e.shiftKey && k === "h") sel = '[data-memo-action="mark"]';
+        else if(!e.shiftKey && k === "k") sel = '[data-memo-action="link"]';
+        else if(!e.shiftKey && (e.code === "Backslash" || e.code === "IntlRo" || e.code === "IntlYen" || k === "\\" || k === "¥")) sel = '[data-memo-action="clear"]';
+      }else if(e.altKey && !mod && !e.shiftKey){
+        const c = { Digit0: "black", Digit1: "red", Digit2: "blue", Digit3: "green" }[e.code];
+        if(c) sel = `[data-memo-color="${c}"]`;
+      }
+      if(!sel) return;
+      e.preventDefault(); e.stopPropagation();
+      const btn = memoToolbar.querySelector(sel);
+      if(btn) btn.click();
     });
     memoToolbar.querySelectorAll(".memoColorDot").forEach((dot) => {
       dot.addEventListener("click", () => {
@@ -3734,7 +3755,48 @@
 
   // メモ内のMarkdown風記法(太字/黄色マーカー/文字色/リンク/裸のURL)をHTMLに変換する。
   // 必ず先にHTMLエスケープしてから記法を適用することでXSSを防止する
+  // 装飾が改行をまたぐ(例: 1行目の先頭と2行目の末尾に ==)と記法は1行ごとにしか効かないため、行ごとに閉じて次の行で開き直す。
+  // 太字・取り消し線・下線・マーカーは行をまたいで有効な記号を追い、[文字]{色} は行ごとに分ける(空行は対象外)。
+  // 書き出しHTMLにも同じ関数を埋め込むため、正規表現(バックスラッシュ)を使わずに書く
+  function isAlnumCh(ch){ var c = ch ? ch.charCodeAt(0) : 0; return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122); }
+  function splitMemoMarkupLines(t){
+    t = t || "";
+    if(t.indexOf("\\n") < 0) return t;
+    var marks = ["**", "~~", "__", "=="], usable = [];
+    for(var i = 0; i < marks.length; i++){ if(t.split(marks[i]).length % 2 === 1) usable.push(marks[i]); } // 対になっている記号だけ
+    var lines = t.split("\\n"), open = [], out = [];
+    for(var li = 0; li < lines.length; li++){
+      var line = lines[li];
+      if(!line.trim()){ out.push(line); continue; }
+      var head = open.join("");
+      for(var p = 0; p < line.length; ){
+        var hit = null;
+        for(var k = 0; k < usable.length; k++){ if(line.substr(p, 2) === usable[k]){ hit = usable[k]; break; } }
+        if(hit === "__" && isAlnumCh(line.charAt(p - 1)) && isAlnumCh(line.charAt(p + 2))) hit = null; // file__name のような名前の中の __ は装飾ではない
+        if(hit){ var at = open.indexOf(hit); if(at >= 0) open.splice(at, 1); else open.push(hit); p += 2; } else p++;
+      }
+      out.push(head + line + open.slice().reverse().join(""));
+    }
+    t = out.join("\\n");
+    var cols = ["red", "blue", "green", "black"];
+    for(var c = 0; c < cols.length; c++){
+      var tail = "]{" + cols[c] + "}", res = "", pos = 0;
+      while(true){
+        var e = t.indexOf(tail, pos); if(e < 0) break;
+        var st = t.lastIndexOf("[", e);
+        if(st < pos){ res += t.slice(pos, e + tail.length); pos = e + tail.length; continue; }
+        var inner = t.slice(st + 1, e);
+        res += t.slice(pos, st);
+        if(inner.indexOf("\\n") >= 0) res += inner.split("\\n").map(function(l){ return l.trim() ? "[" + l + tail : l; }).join("\\n");
+        else res += "[" + inner + tail;
+        pos = e + tail.length;
+      }
+      t = res + t.slice(pos);
+    }
+    return t;
+  }
   function renderMemoMarkdown(text){
+    text = splitMemoMarkupLines(text);
     var escaped = (text || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
     var html = escaped;
     html = html.replace(/\\[([^\\]\\n]+)\\]\\((https?:\\/\\/(?:[^\\s()]|\\([^\\s()]*\\))+)\\)/g, function(_, label, url){
@@ -4167,8 +4229,39 @@
   // 保存先フォルダのJSON履歴(他端末が書いたものを含む)をローカルのexportHistoryへ取り込み、
   // 統合済みの配列(ローカル+JSON由来、uidで重複排除)を返す。この戻り値に新規エントリを足して
   // 書き戻せば、他端末分も含めた最新状態をJSONに残せる。
+  // ---------- 削除した履歴の記録(墓標) ----------
+  // 履歴を消しても、他の端末に残った同じ履歴が保存時に履歴JSONへ書き戻され、次の同期で復活していた。
+  // 消した履歴の uid と日時を保存先フォルダの別ファイルに残し、同期のときはそれを除外する(旧版の端末も読み込み直せば新しい処理になる)
+  const HISTORY_DELETED_FILE = "smart-capture-memo-history-deleted.json"; // { uid: 消した日時 }
+  const HIST_DEL_KEY = "smart-capture-memo-history-deleted";
+  const histKey = (e) => e.uid || `${e.fileName}|${e.timestamp}`;
+  function localHistDeleted(){ try{ return JSON.parse(localStorage.getItem(HIST_DEL_KEY) || "{}") || {}; }catch(e){ return {}; } }
+  function saveLocalHistDeleted(m){ try{ localStorage.setItem(HIST_DEL_KEY, JSON.stringify(m)); }catch(e){} }
+  // 履歴を消す(墓標を残してから消す)
+  async function historyRemove(entries){
+    const m = localHistDeleted(), now = Date.now();
+    for(const e of entries){ m[histKey(e)] = now; await historyDelete(e.id); }
+    saveLocalHistDeleted(m);
+  }
+  async function mergeHistDeleted(dirHandle){
+    let remote = {};
+    try{ const f = await (await dirHandle.getFileHandle(HISTORY_DELETED_FILE, { create: false })).getFile(); const o = JSON.parse(await f.text()); if(o && typeof o === "object" && !Array.isArray(o)) remote = o; }catch(e){}
+    const m = { ...remote, ...localHistDeleted() };
+    saveLocalHistDeleted(m);
+    return m;
+  }
+  // 保存先フォルダの許可が既にあれば、確認を出さずに履歴JSONを書き出す(無ければ次の保存・🔄同期で反映)
+  async function pushHistoryIfPermitted(){
+    try{
+      const dir = fsAccessSupported ? await kvGet("saveDirHandle") : null;
+      if(dir && await dir.queryPermission({ mode: "readwrite" }) === "granted"){ await syncHistoryWithDir(dir); await writeHistoryJson(dir); }
+    }catch(e){ console.warn("履歴JSONの更新を見送りました", e); }
+  }
+
   async function syncHistoryWithDir(dirHandle){
-    const remote = await readJsonFromDir(dirHandle, HISTORY_SYNC_FILE);
+    const deleted = await mergeHistDeleted(dirHandle);
+    const remote = (await readJsonFromDir(dirHandle, HISTORY_SYNC_FILE)).filter((e) => !(e && deleted[histKey(e)]));
+    for(const e of await historyGetAll()) if(deleted[histKey(e)]) await historyDelete(e.id); // 他の端末で消した履歴はこちらからも消す
     const local = await historyGetAll();
     const byUid = new Map();
     local.forEach((e) => { if(e.uid) byUid.set(e.uid, e); });
@@ -4435,7 +4528,48 @@
   const LIGHTBOX_CAPTION_RESERVE = 112; // コメント欄の固定高さ(約5行)。CSSの#lightboxCaptionのheightと同じ値
   // メモ内のMarkdown風記法(太字/黄色マーカー/文字色/リンク/裸のURL)をHTMLに変換する。
   // 必ず先にHTMLエスケープしてから記法を適用することでXSSを防止する
+  // 装飾が改行をまたぐ(例: 1行目の先頭と2行目の末尾に ==)と記法は1行ごとにしか効かないため、行ごとに閉じて次の行で開き直す。
+  // 太字・取り消し線・下線・マーカーは行をまたいで有効な記号を追い、[文字]{色} は行ごとに分ける(空行は対象外)。
+  // 書き出しHTMLにも同じ関数を埋め込むため、正規表現(バックスラッシュ)を使わずに書く
+  function isAlnumCh(ch){ var c = ch ? ch.charCodeAt(0) : 0; return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122); }
+  function splitMemoMarkupLines(t){
+    t = t || "";
+    if(t.indexOf("\n") < 0) return t;
+    var marks = ["**", "~~", "__", "=="], usable = [];
+    for(var i = 0; i < marks.length; i++){ if(t.split(marks[i]).length % 2 === 1) usable.push(marks[i]); } // 対になっている記号だけ
+    var lines = t.split("\n"), open = [], out = [];
+    for(var li = 0; li < lines.length; li++){
+      var line = lines[li];
+      if(!line.trim()){ out.push(line); continue; }
+      var head = open.join("");
+      for(var p = 0; p < line.length; ){
+        var hit = null;
+        for(var k = 0; k < usable.length; k++){ if(line.substr(p, 2) === usable[k]){ hit = usable[k]; break; } }
+        if(hit === "__" && isAlnumCh(line.charAt(p - 1)) && isAlnumCh(line.charAt(p + 2))) hit = null; // file__name のような名前の中の __ は装飾ではない
+        if(hit){ var at = open.indexOf(hit); if(at >= 0) open.splice(at, 1); else open.push(hit); p += 2; } else p++;
+      }
+      out.push(head + line + open.slice().reverse().join(""));
+    }
+    t = out.join("\n");
+    var cols = ["red", "blue", "green", "black"];
+    for(var c = 0; c < cols.length; c++){
+      var tail = "]{" + cols[c] + "}", res = "", pos = 0;
+      while(true){
+        var e = t.indexOf(tail, pos); if(e < 0) break;
+        var st = t.lastIndexOf("[", e);
+        if(st < pos){ res += t.slice(pos, e + tail.length); pos = e + tail.length; continue; }
+        var inner = t.slice(st + 1, e);
+        res += t.slice(pos, st);
+        if(inner.indexOf("\n") >= 0) res += inner.split("\n").map(function(l){ return l.trim() ? "[" + l + tail : l; }).join("\n");
+        else res += "[" + inner + tail;
+        pos = e + tail.length;
+      }
+      t = res + t.slice(pos);
+    }
+    return t;
+  }
   function renderMemoMarkdown(text){
+    text = splitMemoMarkupLines(text);
     const escaped = (text || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
     let html = escaped;
     // [表示文字](URL)(URL内に()が1組含まれるケース(Wikipediaの曖昧さ回避ページ等)も
@@ -5463,7 +5597,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.4"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5529,7 +5663,10 @@
     ["v06_2026-12-01","メモへの貼り付け: Ctrl+Shift+V は装飾を変換せず文字だけで貼り付け"],
     ["v06_2026-12-01.2","画像の編集: 枠・ぼかし・塗り潰し・文字を回転(👆選択で1つ選ぶと上に白い● → ドラッグで回す、Shift で15°刻み)。回転したまま大きさの変更・移動も可"],
     ["v06_2026-12-01.3",["画像の編集: 描いた直後は選択状態になり、道具を切り替えずに ● で調整できる(色・サイズ・Delete も効く)","道具をキーで切り替え(V 選択・A 矢印・L 線・R 枠・M マーカー・T 文字・N 番号・B ぼかし・F 塗り潰し・C トリミング)","Ctrl を押している間は一時的に選択、右クリックで選択と直前の道具を行き来"]],
-    ["v06_2026-12-02","画像の編集: 道具ボタンの説明で、ショートカットを次の行に「⌨ ショートカット: A キー」と表示"]
+    ["v06_2026-12-02","画像の編集: 道具ボタンの説明で、ショートカットを次の行に「⌨ ショートカット: A キー」と表示"],
+    ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"],
+    ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"],
+    ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"]
   ];
 
   const verLabel = $("verLabel");
@@ -5747,8 +5884,10 @@
     // 削除(グループ化・開閉状態がズレないよう、削除後は丸ごと再描画する)
     exportHistoryList.querySelectorAll(".hist-del").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await historyDelete(Number(btn.dataset.id));
+        const e = (await historyGetAll()).find((h) => h.id === Number(btn.dataset.id));
+        if(e) await historyRemove([e]);
         await renderExportHistoryList();
+        await pushHistoryIfPermitted(); // 他の端末から書き戻されないよう、許可があればすぐ保存先フォルダにも反映
       });
     });
     exportHistoryList.querySelectorAll(".hist-open").forEach((btn) => {
@@ -5844,7 +5983,7 @@
     if(!dirHandle) return;
     try{
       await syncHistoryWithDir(dirHandle);
-      await refreshMissingFlags(dirHandle);
+      await writeHistoryJson(dirHandle); // 消失フラグを更新し、削除の記録を反映した内容でフォルダの履歴JSONも書き直す
     }catch(err){
       console.error("履歴の同期に失敗しました(ローカルの履歴のみ表示します)", err);
     }
@@ -5854,7 +5993,9 @@
   // 保存先フォルダの履歴JSONを、ローカルの全履歴(消失フラグ更新済み)で書き直す
   async function writeHistoryJson(dirHandle){
     const withMissing = await refreshMissingFlags(dirHandle);
-    const forJson = withMissing.map(({ id, ...rest }) => rest); // ローカルのautoIncrement idは端末固有なのでJSONには含めない
+    const deleted = await mergeHistDeleted(dirHandle);
+    const forJson = withMissing.filter((e) => !deleted[histKey(e)]).map(({ id, ...rest }) => rest); // ローカルのautoIncrement idは端末固有なのでJSONには含めない
+    await writeFileToDir(dirHandle, HISTORY_DELETED_FILE, new Blob([JSON.stringify(deleted)], { type: "application/json" }));
     await writeFileToDir(dirHandle, HISTORY_SYNC_FILE, new Blob([JSON.stringify(forJson)], { type: "application/json" }));
   }
 
@@ -6315,7 +6456,7 @@
       if(!targets.length){ await renderExportHistoryList(); await alertAsync("見つからない履歴はありません。"); return; }
       const names = Array.from(new Set(targets.map((h) => h.fileName)));
       if(!(await confirmAsync(`保存先フォルダに見つからない履歴 ${targets.length}件(${names.length}ファイル分)を削除します。\n(ファイルは削除しません。履歴の記録だけを消します)`))) return;
-      for(const h of targets) await historyDelete(h.id);
+      await historyRemove(targets);
       try{ await writeHistoryJson(dir); }catch(e){ console.error("履歴JSONの更新に失敗しました", e); }
       await renderExportHistoryList();
     }catch(err){

@@ -317,6 +317,7 @@
     <tr><td><span class="iconDots"><i style="--dot:var(--text);"></i><i style="--dot:var(--col-red);"></i><i style="--dot:var(--col-blue);"></i><i style="--dot:var(--col-green);"></i></span></td><td><code>[文字]{red}</code></td><td><span class="col-red">文字</span>(red/blue/green。黒は色を外して標準色に戻す)</td></tr>
     <tr><td><span class="iconChip">🔗</span></td><td><code>[文字](URL)</code></td><td>任意の文字へのリンク(裸のURLは自動でリンク化)</td></tr>
   </table>
+  <p><strong>キーでも装飾できます</strong>(メモの入力中、文字を選んでから): <kbd>Ctrl</kbd>+<kbd>B</kbd> 太字・<kbd>Ctrl</kbd>+<kbd>U</kbd> 下線・<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> 取り消し線・<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> マーカー・<kbd>Ctrl</kbd>+<kbd>K</kbd> リンク・<kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> 赤/青/緑・<kbd>Alt</kbd>+<kbd>0</kbd> 標準色・<kbd>Ctrl</kbd>+<kbd>\</kbd> クリア。装飾が改行をまたいでも、行ごとに表示されます。</p>
   <p>Webページ・Word・Excel などからコピーして貼り付けると、<strong>太字・取り消し線・下線・文字色・黄色系の背景(マーカー)・リンク</strong>は上の記法に変換して残し、文字の大きさ・フォント・行間などは捨てます。文字色は赤・青・緑のうち近い色になります(黒・灰色は標準色)。アプリによっては装飾を拾えず、文字だけになることがあります。文字だけで貼り付けたいときは <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>。<strong>🧹 クリア</strong>で、太字・取り消し線・下線・マーカー・文字色をまとめて外せます(文字を選択していればその部分、選択していなければメモ全体。リンクは残ります)。</p>
   <div class="shotRow">
     <figure class="shot"><img src="help-images/memo-preview.png" alt="メモのプレビュー表示"><figcaption>プレビュー表示</figcaption></figure>
@@ -460,6 +461,7 @@
     <li><strong>⚠</strong>: ファイル名とファイル内の資料タイトル・日付が違う(エクスプローラー等で名前を変えた)ファイルに付きます。✏で名前を変更すると揃います。</li>
     <li><strong>🔄 同期</strong>: 保存先フォルダの履歴ファイル(<code>smart-capture-memo-history.json</code>)から他の端末で保存した分と定番タイトル(★)を取り込み、ファイルが消えていないかを確認します。見つからないファイルは取り消し線で表示され、右端の🧹でまとめて履歴から削除できます(ファイルは削除しません)。</li>
     <li><strong>📂 フォルダから追加</strong>: 保存先フォルダにあるHTMLのうち、履歴に無いもの(旧ツールや別の方法で保存したファイルなど)を履歴に追加します。</li>
+    <li><strong>履歴の削除</strong>: 行の 🗑 や 🧹 で消した履歴は、消したという記録が保存先フォルダ(<code>smart-capture-memo-history-deleted.json</code>)にも残り、🔄同期で他の端末からも消えます(他の端末から書き戻されて復活することはありません)。</li>
   </ul>
   <p>📄・📥は、そのフォルダにファイルがある場合だけ表示されます(通常のダウンロードで保存した分は開けません)。</p>
   <figure class="shot"><img src="help-images/history.png" alt="履歴タブ"></figure>
@@ -495,6 +497,7 @@
     <tr><th>キー</th><th>動作</th></tr>
     <tr><td><kbd>Space</kbd></td><td>キャプチャ(入力欄の操作中を除く)</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>クリップボードの画像を貼り付け</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>U</kbd> / <kbd>K</kbd>、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> / <kbd>H</kbd>、<kbd>Alt</kbd>+<kbd>0</kbd>〜<kbd>3</kbd>、<kbd>Ctrl</kbd>+<kbd>\</kbd></td><td>メモの入力中: 太字 / 下線 / リンク、取り消し線 / マーカー、標準色・赤・青・緑、装飾のクリア</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>メモの入力中: 装飾を付けず文字だけで貼り付け</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>記録一覧の操作を元に戻す/やり直す(直近10回。削除・並べ替え・メモや見出しの文章・見出し/メモの切り替え・画像の編集・資料タイトルと日付の変更。全削除は対象外)。削除したときの知らせをクリックしても元に戻せます</td></tr>
     <tr><td><kbd>E</kbd></td><td>拡大表示中: その画像を編集(トリミング・書き込み)</td></tr>
