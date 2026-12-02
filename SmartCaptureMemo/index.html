@@ -2000,18 +2000,18 @@
   // メモ欄(画像メモ・見出し/メモ共通)のツールバー。太字/取り消し線/下線/マーカー/リンク/文字色4色
   const MEMO_TOOLBAR_HTML = `
     <div class="memoToolbar" hidden>
-      <button class="memoToolBtn memoToolBtn-bold" type="button" data-memo-action="bold" title="太字(Ctrl+B)">B</button>
-      <button class="memoToolBtn memoToolBtn-strike" type="button" data-memo-action="strike" title="取り消し線(Ctrl+Shift+X)">S</button>
-      <button class="memoToolBtn memoToolBtn-underline" type="button" data-memo-action="underline" title="下線(Ctrl+U)">U</button>
-      <button class="memoToolBtn" type="button" data-memo-action="mark" title="黄色マーカー(Ctrl+Shift+H)">🖍</button>
-      <button class="memoToolBtn" type="button" data-memo-action="link" title="リンクを付ける(Ctrl+K)">🔗</button>
+      <button class="memoToolBtn memoToolBtn-bold" type="button" data-memo-action="bold" title="太字&#10;⌨ ショートカット: Ctrl+B">B</button>
+      <button class="memoToolBtn memoToolBtn-strike" type="button" data-memo-action="strike" title="取り消し線&#10;⌨ ショートカット: Ctrl+Shift+X">S</button>
+      <button class="memoToolBtn memoToolBtn-underline" type="button" data-memo-action="underline" title="下線&#10;⌨ ショートカット: Ctrl+U">U</button>
+      <button class="memoToolBtn" type="button" data-memo-action="mark" title="黄色マーカー&#10;⌨ ショートカット: Ctrl+Shift+H">🖍</button>
+      <button class="memoToolBtn" type="button" data-memo-action="link" title="リンクを付ける&#10;⌨ ショートカット: Ctrl+K">🔗</button>
       <span class="memoColorDots">
-        <button class="memoColorDot" type="button" data-memo-color="black" style="--dot:var(--text);" title="黒(標準色)(Alt+0)"></button>
-        <button class="memoColorDot" type="button" data-memo-color="red" style="--dot:var(--memo-col-red);" title="赤(Alt+1)"></button>
-        <button class="memoColorDot" type="button" data-memo-color="blue" style="--dot:var(--memo-col-blue);" title="青(Alt+2)"></button>
-        <button class="memoColorDot" type="button" data-memo-color="green" style="--dot:var(--memo-col-green);" title="緑(Alt+3)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="black" style="--dot:var(--text);" title="黒(標準色)&#10;⌨ ショートカット: Alt+0"></button>
+        <button class="memoColorDot" type="button" data-memo-color="red" style="--dot:var(--memo-col-red);" title="赤&#10;⌨ ショートカット: Alt+1"></button>
+        <button class="memoColorDot" type="button" data-memo-color="blue" style="--dot:var(--memo-col-blue);" title="青&#10;⌨ ショートカット: Alt+2"></button>
+        <button class="memoColorDot" type="button" data-memo-color="green" style="--dot:var(--memo-col-green);" title="緑&#10;⌨ ショートカット: Alt+3"></button>
       </span>
-      <button class="memoToolBtn" type="button" data-memo-action="clear" title="書式をクリア(Ctrl+\\)。太字・取り消し線・下線・マーカー・文字色を外す。選択範囲、選択していなければメモ全体。リンクは残す)">🧹 クリア</button>
+      <button class="memoToolBtn" type="button" data-memo-action="clear" title="書式をクリア(太字・取り消し線・下線・マーカー・文字色を外す。選択範囲、選択していなければメモ全体。リンクは残す)&#10;⌨ ショートカット: Ctrl+\\">🧹 クリア</button>
     </div>
   `;
 
@@ -5597,7 +5597,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02.4"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.5"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5666,7 +5666,8 @@
     ["v06_2026-12-02","画像の編集: 道具ボタンの説明で、ショートカットを次の行に「⌨ ショートカット: A キー」と表示"],
     ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"],
     ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"],
-    ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"]
+    ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"],
+    ["v06_2026-12-02.5","メモの装飾ボタンの説明も、画像の編集と同じく次の行に「⌨ ショートカット: Ctrl+B」の形で表示"]
   ];
 
   const verLabel = $("verLabel");
