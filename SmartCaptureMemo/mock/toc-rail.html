@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>モック: 右端の目次(線)</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --panel:#ffffff; --surface2:#eef0f4; --border:#d8dbe2; --text:#1c1f26; --sub:#6b7280; --accent:#3b6fe0;
+    --content-max:1400px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1115; --panel:#171a21; --surface2:#1c2029; --border:#2a2e3a; --text:#e6e8ec; --sub:#9aa0ac; --accent:#4f8cff; }
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--text);}
+  header{position:sticky; top:0; z-index:20; background:var(--bg); border-bottom:1px solid var(--border); padding:10px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
+  header b{font-size:15px;}
+  header .ctl{display:flex; gap:12px; align-items:center; font-size:13px; color:var(--sub); flex-wrap:wrap;}
+  header label{display:inline-flex; align-items:center; gap:4px;}
+  .note{font-size:12px; color:var(--sub);}
+  main{max-width:var(--content-max); margin:0 auto; padding:14px 56px 80px 16px;}
+  .item{display:flex; gap:12px; background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:10px;}
+  .item .thumb{width:var(--thumb-w, 240px); aspect-ratio:16/9; border-radius:6px; flex-shrink:0; border:1px solid var(--border);}
+  .item .body{flex:1; min-width:0;}
+  .item .meta{font-size:12px; color:var(--sub); margin-bottom:6px;}
+  .item .memo{background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:8px 10px; min-height:40px; font-size:14px;}
+  .head{border-left:4px solid var(--accent); border-radius:4px; padding:6px 10px; margin:18px 0 10px; scroll-margin-top:80px;}
+  .head .meta{font-size:12px; color:var(--sub);}
+  .head h2{margin:2px 0 0; font-size:17px;}
+  .head.current{background:color-mix(in srgb, var(--accent) 12%, transparent);}
+
+  /* ---------- 右端の目次(線) ---------- */
+  #tocRail{position:fixed; right:10px; top:50%; transform:translateY(-50%); z-index:30; display:flex; align-items:center;}
+  #tocLines{display:flex; flex-direction:column; gap:7px; padding:10px 6px; cursor:pointer;}
+  #tocLines i{display:block; width:14px; height:2px; border-radius:2px; background:var(--sub); opacity:.55; transition:width .15s, opacity .15s;}
+  #tocLines i.cur{width:20px; height:3px; background:var(--accent); opacity:1;}
+  #tocPanel{position:absolute; right:0; top:50%; transform:translateY(-50%); width:260px; max-height:70vh; overflow-y:auto;
+    background:var(--panel); border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 28px rgba(0,0,0,.18); padding:10px 8px;
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .15s;}
+  #tocRail:hover #tocPanel, #tocRail.pinned #tocPanel, #tocRail:focus-within #tocPanel{opacity:1; visibility:visible; pointer-events:auto;}
+  #tocRail:hover #tocLines, #tocRail.pinned #tocLines{visibility:hidden;}
+  .tpHead{display:flex; align-items:center; gap:6px; font-size:11px; font-weight:600; color:var(--sub); margin:0 6px 6px;}
+  .tpHead button{margin-left:auto; border:1px solid transparent; background:transparent; color:var(--sub); border-radius:6px; cursor:pointer; padding:2px 6px; font-size:12px;}
+  .tpHint{font-size:11px; color:var(--sub); margin:0 6px 6px;}
+  .tpHead button:hover{border-color:var(--border); color:var(--text);}
+  #tocRail.pinned .tpHead button{color:var(--accent); border-color:var(--accent);}
+  #tocPanel a{display:flex; gap:6px; align-items:baseline; padding:6px 8px; border-radius:6px; text-decoration:none; color:var(--text); font-size:13px; border-left:3px solid transparent;}
+  #tocPanel a:hover{background:var(--surface2);}
+  #tocPanel a.cur{border-left-color:var(--accent); color:var(--accent); font-weight:700; background:var(--surface2);}
+  #tocPanel a .lbl{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #tocPanel a .cnt{font-size:11px; color:var(--sub); font-weight:400; flex-shrink:0;}
+  #tocPanel a{position:relative;}
+  #tocPanel a.dragging{opacity:.35; outline:2px dashed var(--accent); outline-offset:-2px;}
+  /* 移動先: 項目の上か下に太い線と●を出し、「ここへ」と添える */
+  #tocPanel a.drop-before::before, #tocPanel a.drop-after::after{
+    content:""; position:absolute; left:4px; right:4px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none;
+  }
+  #tocPanel a.drop-before::before{top:-2px;} #tocPanel a.drop-after::after{bottom:-2px;}
+  #tocPanel a.drop-before .lbl::before, #tocPanel a.drop-after .lbl::before{
+    content:""; position:absolute; left:0; width:9px; height:9px; border-radius:50%; background:var(--accent); pointer-events:none;
+  }
+  #tocPanel a.drop-before .lbl::before{top:-5px;} #tocPanel a.drop-after .lbl::before{bottom:-5px;}
+  #dropTip{position:fixed; z-index:40; pointer-events:none; background:var(--accent); color:#fff; font-size:12px; padding:3px 8px; border-radius:6px; white-space:nowrap; display:none; box-shadow:0 2px 8px rgba(0,0,0,.25);}
+  /* 固定(📌)したときは一覧に重ならないよう右に余白を取る */
+  body.toc-pinned main{padding-right:290px;}
+  @media (max-width:900px){ #tocRail{display:none;} main{padding-right:16px;} }
+</style>
+</head>
+<body>
+<header>
+  <b>モック: 右端の目次(Notion 風)</b>
+  <div class="ctl">
+    <label>見出しの数 <select id="nHeads"><option>4</option><option selected>10</option><option>25</option></select></label>
+    <label>一覧の最大幅 <select id="maxW"><option value="1180px">1180px(今)</option><option value="1400px" selected>1400px</option><option value="1600px">1600px</option></select></label>
+    <label>画像の初期幅 <select id="thumbW"><option value="160px">160px(今)</option><option value="200px">200px</option><option value="240px" selected>240px</option></select></label>
+  </div>
+  <span class="note">右端の線にマウスを乗せると目次が開く。クリックで移動、目次の中はドラッグで並び替え、📌で開いたまま固定</span>
+</header>
+<main id="list"></main>
+
+<div id="tocRail" tabindex="-1">
+  <div id="tocLines" title="目次"></div>
+  <div id="tocPanel">
+    <div class="tpHead">目次<button type="button" id="btnPin" title="開いたまま固定する">📌</button></div>
+    <div class="tpHint">ドラッグで並び替え(見出しの中身ごと移動)</div>
+    <nav id="tocNav"></nav>
+  </div>
+</div>
+
+<div id="dropTip"></div>
+<script>
+(function(){
+  var NAMES = ["前回の振り返り","進捗報告","課題と対策","スケジュール確認","設計レビュー","施工計画","安全衛生","品質管理","予算","その他","次回の予定"];
+  var COLORS = ["#2f6fed","#1f9254","#c2410c","#7c3aed","#0891b2","#be185d"];
+  var list = document.getElementById("list"), lines = document.getElementById("tocLines"), nav = document.getElementById("tocNav"), rail = document.getElementById("tocRail");
+  var sections = []; // { id, name, caps, memos }
+  function build(n){
+    sections = [];
+    for(var i = 0; i < n; i++) sections.push({ id: "s" + i, name: NAMES[i % NAMES.length] + (i >= NAMES.length ? " " + (i + 1) : ""), caps: 1 + (i * 7) % 4, memos: i % 3 === 0 ? 1 : 0 });
+    render();
+  }
+  function render(){
+    list.innerHTML = "";
+    sections.forEach(function(s, k){
+      var h = document.createElement("div"); h.className = "head"; h.id = s.id;
+      h.innerHTML = '<div class="meta">📝 見出し ／ 📸' + s.caps + (s.memos ? ' 💬' + s.memos : '') + '</div><h2>' + s.name + '</h2>';
+      list.appendChild(h);
+      for(var c = 0; c < s.caps; c++){
+        var it = document.createElement("div"); it.className = "item";
+        it.innerHTML = '<div class="thumb" style="background:' + COLORS[(k + c) % COLORS.length] + '"></div><div class="body"><div class="meta">2026/12/02 10:' + String(10 + c).padStart(2, "0") + '</div><div class="memo">' + (c === 0 ? s.name + " のメモ" : "") + '</div></div>';
+        list.appendChild(it);
+      }
+    });
+    lines.innerHTML = sections.map(function(s){ return '<i data-id="' + s.id + '" title="' + s.name + '"></i>'; }).join("");
+    nav.innerHTML = sections.map(function(s){
+      return '<a href="#" draggable="true" data-id="' + s.id + '"><span class="lbl">' + s.name + '</span><span class="cnt">📸' + s.caps + (s.memos ? ' 💬' + s.memos : '') + '</span></a>';
+    }).join("");
+    updateCurrent();
+  }
+  // 今の見出し = 画面の上から1/3の位置より上にある最後の見出し
+  function updateCurrent(){
+    var heads = list.querySelectorAll(".head"), cur = null, y = window.innerHeight / 3;
+    heads.forEach(function(h){ if(h.getBoundingClientRect().top < y) cur = h.id; });
+    if(!cur && heads[0]) cur = heads[0].id;
+    heads.forEach(function(h){ h.classList.toggle("current", h.id === cur); });
+    lines.querySelectorAll("i").forEach(function(i){ i.classList.toggle("cur", i.dataset.id === cur); });
+    nav.querySelectorAll("a").forEach(function(a){ a.classList.toggle("cur", a.dataset.id === cur); });
+  }
+  window.addEventListener("scroll", updateCurrent, { passive: true });
+  window.addEventListener("resize", updateCurrent);
+  function jump(id){ var h = document.getElementById(id); if(h) h.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  lines.addEventListener("click", function(e){ var i = e.target.closest("i"); if(i) jump(i.dataset.id); });
+  nav.addEventListener("click", function(e){ var a = e.target.closest("a"); if(!a) return; e.preventDefault(); jump(a.dataset.id); });
+  // 目次の中でドラッグして並び替え(モックでは見出しの順だけ入れ替えて描き直す)
+  var dragId = null, dropAt = null; // dropAt = { id, after }
+  var tip = document.getElementById("dropTip"), panel = document.getElementById("tocPanel");
+  function nameOf(id){ var s = sections.find(function(x){ return x.id === id; }); return s ? s.name : ""; }
+  function clearMarks(){ nav.querySelectorAll(".drop-before,.drop-after").forEach(function(a){ a.classList.remove("drop-before", "drop-after"); }); }
+  nav.addEventListener("dragstart", function(e){ var a = e.target.closest("a"); if(!a) return; dragId = a.dataset.id; a.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); });
+  nav.addEventListener("dragover", function(e){
+    if(!dragId) return; e.preventDefault();
+    var a = e.target.closest("a"); clearMarks(); dropAt = null;
+    // 目次の端に近づいたら自動でスクロール(見出しが多いとき)
+    var pr = panel.getBoundingClientRect(); if(e.clientY < pr.top + 30) panel.scrollTop -= 8; else if(e.clientY > pr.bottom - 30) panel.scrollTop += 8;
+    if(!a || a.dataset.id === dragId){ tip.style.display = "none"; return; }
+    var r = a.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+    // 自分のすぐ上/下へ動かしても順番が変わらない位置は「ここへ」を出さない
+    var ids = sections.map(function(s){ return s.id; }), from = ids.indexOf(dragId), to = ids.indexOf(a.dataset.id);
+    if((after && to === from - 1) || (!after && to === from + 1)){ tip.style.display = "none"; return; }
+    a.classList.add(after ? "drop-after" : "drop-before"); dropAt = { id: a.dataset.id, after: after };
+    tip.textContent = "「" + nameOf(dragId) + "」を「" + nameOf(a.dataset.id) + "」の" + (after ? "後ろ" : "前") + "へ";
+    tip.style.display = "block"; tip.style.left = (pr.left - tip.offsetWidth - 10) + "px"; tip.style.top = (after ? r.bottom : r.top) - 12 + "px";
+  });
+  nav.addEventListener("drop", function(e){
+    e.preventDefault(); tip.style.display = "none"; clearMarks();
+    if(!dropAt){ dragId = null; render(); return; }
+    var from = sections.findIndex(function(s){ return s.id === dragId; }), s = sections.splice(from, 1)[0];
+    var to = sections.findIndex(function(x){ return x.id === dropAt.id; });
+    sections.splice(dropAt.after ? to + 1 : to, 0, s); var moved = dragId; dragId = null; dropAt = null; render();
+    var na = nav.querySelector('a[data-id="' + moved + '"]'); if(na){ na.animate([{ background: "color-mix(in srgb, var(--accent) 35%, transparent)" }, { background: "transparent" }], { duration: 900 }); }
+  });
+  nav.addEventListener("dragend", function(){ dragId = null; dropAt = null; tip.style.display = "none"; clearMarks(); nav.querySelectorAll(".dragging").forEach(function(a){ a.classList.remove("dragging"); }); });
+  document.getElementById("btnPin").addEventListener("click", function(){
+    var on = !rail.classList.contains("pinned");
+    rail.classList.toggle("pinned", on); document.body.classList.toggle("toc-pinned", on);
+    this.title = on ? "固定を外す(マウスを乗せたときだけ開く)" : "開いたまま固定する";
+  });
+  document.getElementById("nHeads").addEventListener("change", function(){ build(+this.value); });
+  document.getElementById("maxW").addEventListener("change", function(){ document.documentElement.style.setProperty("--content-max", this.value); updateCurrent(); });
+  document.getElementById("thumbW").addEventListener("change", function(){ document.documentElement.style.setProperty("--thumb-w", this.value); updateCurrent(); });
+  build(10);
+})();
+</script>
+</body>
+</html>
