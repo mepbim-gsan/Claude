@@ -144,6 +144,21 @@ test('メモの装飾: 改行をまたぐ装飾(==1行目〜2行目==)が一覧�
   ok(/<b>続き<\/b>/.test(txt), '書き出しHTMLでも太字'); eq(errs, [], '書き出しHTMLのエラー');
 });
 
+test('メモの装飾: ショートカット(Ctrl+B・Ctrl+Shift+H・Alt+1・Ctrl+\\)', async ({ page }) => {
+  await seed(page, [{ m: '見出し' }, { s: 0, m: '' }]);
+  await page.click(item(2, '.memoPreview')); await page.waitForTimeout(200);
+  await page.keyboard.type('重要'); await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b'); await page.waitForTimeout(100);
+  eq(await page.inputValue(item(2, 'textarea')), '**重要**', 'Ctrl+B で太字');
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Alt+1'); await page.waitForTimeout(100);
+  eq(await page.inputValue(item(2, 'textarea')), '[**重要**]{red}', 'Alt+1 で赤');
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Control+Shift+H'); await page.waitForTimeout(100);
+  eq(await page.inputValue(item(2, 'textarea')), '==[**重要**]{red}==', 'Ctrl+Shift+H でマーカー');
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Control+Backslash'); await page.waitForTimeout(100);
+  eq(await page.inputValue(item(2, 'textarea')), '重要', 'Ctrl+\\ でクリア');
+  ok(/Ctrl\+\\/.test(await page.getAttribute(item(2, '[data-memo-action="clear"]'), 'title')), 'クリアの説明にキー');
+});
+
 test('並び替え: Shift+Alt(行・見出しはセクションごと・選択なしは現在の見出し)と Ctrl+Z', async ({ page }) => {
   await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }, { m: 'H2' }, { s: 1, m: 'b' }, { m: 'H3' }], { 'smart-capture-memo-current-section': '5' });
   await page.click(item(4, '.drag-handle')); await page.keyboard.press('Shift+Alt+ArrowUp'); await page.waitForTimeout(400);

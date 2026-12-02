@@ -2000,18 +2000,18 @@
   // メモ欄(画像メモ・見出し/メモ共通)のツールバー。太字/取り消し線/下線/マーカー/リンク/文字色4色
   const MEMO_TOOLBAR_HTML = `
     <div class="memoToolbar" hidden>
-      <button class="memoToolBtn memoToolBtn-bold" type="button" data-memo-action="bold" title="太字">B</button>
-      <button class="memoToolBtn memoToolBtn-strike" type="button" data-memo-action="strike" title="取り消し線">S</button>
-      <button class="memoToolBtn memoToolBtn-underline" type="button" data-memo-action="underline" title="下線">U</button>
-      <button class="memoToolBtn" type="button" data-memo-action="mark" title="黄色マーカー">🖍</button>
-      <button class="memoToolBtn" type="button" data-memo-action="link" title="リンクを付ける">🔗</button>
+      <button class="memoToolBtn memoToolBtn-bold" type="button" data-memo-action="bold" title="太字(Ctrl+B)">B</button>
+      <button class="memoToolBtn memoToolBtn-strike" type="button" data-memo-action="strike" title="取り消し線(Ctrl+Shift+X)">S</button>
+      <button class="memoToolBtn memoToolBtn-underline" type="button" data-memo-action="underline" title="下線(Ctrl+U)">U</button>
+      <button class="memoToolBtn" type="button" data-memo-action="mark" title="黄色マーカー(Ctrl+Shift+H)">🖍</button>
+      <button class="memoToolBtn" type="button" data-memo-action="link" title="リンクを付ける(Ctrl+K)">🔗</button>
       <span class="memoColorDots">
-        <button class="memoColorDot" type="button" data-memo-color="black" style="--dot:var(--text);" title="黒(標準色)"></button>
-        <button class="memoColorDot" type="button" data-memo-color="red" style="--dot:var(--memo-col-red);" title="赤"></button>
-        <button class="memoColorDot" type="button" data-memo-color="blue" style="--dot:var(--memo-col-blue);" title="青"></button>
-        <button class="memoColorDot" type="button" data-memo-color="green" style="--dot:var(--memo-col-green);" title="緑"></button>
+        <button class="memoColorDot" type="button" data-memo-color="black" style="--dot:var(--text);" title="黒(標準色)(Alt+0)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="red" style="--dot:var(--memo-col-red);" title="赤(Alt+1)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="blue" style="--dot:var(--memo-col-blue);" title="青(Alt+2)"></button>
+        <button class="memoColorDot" type="button" data-memo-color="green" style="--dot:var(--memo-col-green);" title="緑(Alt+3)"></button>
       </span>
-      <button class="memoToolBtn" type="button" data-memo-action="clear" title="書式をクリア(太字・取り消し線・下線・マーカー・文字色を外す。選択範囲、選択していなければメモ全体。リンクは残す)">🧹 クリア</button>
+      <button class="memoToolBtn" type="button" data-memo-action="clear" title="書式をクリア(Ctrl+\\)。太字・取り消し線・下線・マーカー・文字色を外す。選択範囲、選択していなければメモ全体。リンクは残す)">🧹 クリア</button>
     </div>
   `;
 
@@ -2271,6 +2271,27 @@
     memoToolbar.querySelector('[data-memo-action="clear"]').addEventListener("click", () => {
       clearMemoFormatting(textarea);
       handleMemoChanged();
+    });
+    // 装飾のショートカット(ツールバーのボタンと同じ処理)
+    textarea.addEventListener("keydown", (e) => {
+      if(e.isComposing) return;
+      const mod = e.ctrlKey || e.metaKey, k = (e.key || "").toLowerCase();
+      let sel = null;
+      if(mod && !e.altKey){
+        if(!e.shiftKey && k === "b") sel = '[data-memo-action="bold"]';
+        else if(!e.shiftKey && k === "u") sel = '[data-memo-action="underline"]';
+        else if(e.shiftKey && k === "x") sel = '[data-memo-action="strike"]';
+        else if(e.shiftKey && k === "h") sel = '[data-memo-action="mark"]';
+        else if(!e.shiftKey && k === "k") sel = '[data-memo-action="link"]';
+        else if(!e.shiftKey && (e.code === "Backslash" || e.code === "IntlRo" || e.code === "IntlYen" || k === "\\" || k === "¥")) sel = '[data-memo-action="clear"]';
+      }else if(e.altKey && !mod && !e.shiftKey){
+        const c = { Digit0: "black", Digit1: "red", Digit2: "blue", Digit3: "green" }[e.code];
+        if(c) sel = `[data-memo-color="${c}"]`;
+      }
+      if(!sel) return;
+      e.preventDefault(); e.stopPropagation();
+      const btn = memoToolbar.querySelector(sel);
+      if(btn) btn.click();
     });
     memoToolbar.querySelectorAll(".memoColorDot").forEach((dot) => {
       dot.addEventListener("click", () => {
@@ -5576,7 +5597,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02.3"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.4"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5644,7 +5665,8 @@
     ["v06_2026-12-01.3",["画像の編集: 描いた直後は選択状態になり、道具を切り替えずに ● で調整できる(色・サイズ・Delete も効く)","道具をキーで切り替え(V 選択・A 矢印・L 線・R 枠・M マーカー・T 文字・N 番号・B ぼかし・F 塗り潰し・C トリミング)","Ctrl を押している間は一時的に選択、右クリックで選択と直前の道具を行き来"]],
     ["v06_2026-12-02","画像の編集: 道具ボタンの説明で、ショートカットを次の行に「⌨ ショートカット: A キー」と表示"],
     ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"],
-    ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"]
+    ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"],
+    ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"]
   ];
 
   const verLabel = $("verLabel");
