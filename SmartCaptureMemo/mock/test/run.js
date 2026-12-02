@@ -156,7 +156,8 @@ test('メモの装飾: ショートカット(Ctrl+B・Ctrl+Shift+H・Alt+1・Ctr
   eq(await page.inputValue(item(2, 'textarea')), '==[**重要**]{red}==', 'Ctrl+Shift+H でマーカー');
   await page.keyboard.press('Control+a'); await page.keyboard.press('Control+Backslash'); await page.waitForTimeout(100);
   eq(await page.inputValue(item(2, 'textarea')), '重要', 'Ctrl+\\ でクリア');
-  ok(/Ctrl\+\\/.test(await page.getAttribute(item(2, '[data-memo-action="clear"]'), 'title')), 'クリアの説明にキー');
+  ok(/\n⌨ ショートカット: Ctrl\+\\$/.test(await page.getAttribute(item(2, '[data-memo-action="clear"]'), 'title')), 'クリアの説明の次の行にキー');
+  eq(await page.getAttribute(item(2, '[data-memo-action="bold"]'), 'title'), '太字\n⌨ ショートカット: Ctrl+B', '太字の説明');
 });
 
 test('並び替え: Shift+Alt(行・見出しはセクションごと・選択なしは現在の見出し)と Ctrl+Z', async ({ page }) => {
