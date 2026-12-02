@@ -203,6 +203,15 @@ test('並び替え: 見出しのドラッグ(一時的にたたむ)と目次の�
   eq(await list(page), 'H3,[c],H2,[b],H1,[a]', '目次で H1 を末尾へ');
 });
 
+test('目次: たたむ/開く(状態を保持)', async ({ page }) => {
+  await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }], { 'smart-capture-memo-toc-folded': null });
+  const folded = () => page.evaluate(() => document.getElementById('recordLayout').classList.contains('toc-folded'));
+  await page.click('#btnTocFold'); eq(await folded(), true, 'たたむ');
+  ok(!(await page.isVisible('#tocList')), '目次の項目が隠れる');
+  await page.reload(); await page.waitForTimeout(400); eq(await folded(), true, '再読み込み後もたたんだまま');
+  await page.click('#tocAside .tocTitle'); eq(await folded(), false, '帯を押すと開く');
+});
+
 test('複数選択: Ctrl/Shift クリック・見出しへ移動・まとめて削除・Ctrl+Z・クリックで解除', async ({ page }) => {
   await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }, { s: 1, m: 'b' }, { s: 2, m: 'c' }, { m: 'H2' }]);
   await page.click(item(2, '.meta')); await page.click(item(3, '.meta'), { modifiers: ['Control'] }); await page.waitForTimeout(200);

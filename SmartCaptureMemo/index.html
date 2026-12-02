@@ -120,7 +120,15 @@
     max-height:calc(100vh - var(--header-h, 0px) - var(--record-toolbar-h, 0px) - 24px); overflow-y:auto;
     background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px 8px;
   }
-  .tocHead{font-size:11px; color:var(--sub); font-weight:600; margin:0 6px 6px;}
+  .tocHead{font-size:11px; color:var(--sub); font-weight:600; margin:0 6px 6px; display:flex; align-items:center; gap:4px;}
+  #btnTocFold{margin-left:auto; width:22px; height:22px; padding:0; font-size:12px; line-height:1; background:transparent; color:var(--sub); border:1px solid transparent; border-radius:5px; cursor:pointer;}
+  #btnTocFold:hover{border-color:var(--border); color:var(--text);}
+  /* 目次をたたんだときは細い帯だけ残す(押すと開く) */
+  #recordLayout.toc-folded #tocAside{width:34px; padding:8px 4px; cursor:pointer;}
+  #recordLayout.toc-folded #tocList, #recordLayout.toc-folded #tocSplitter{display:none;}
+  #recordLayout.toc-folded .tocHead{flex-direction:column; align-items:center; margin:0; gap:8px;}
+  #recordLayout.toc-folded .tocHead .tocTitle{width:1em; word-break:break-all; line-height:1.3; text-align:center;} /* 1文字ずつ縦に並べる */
+  #recordLayout.toc-folded #btnTocFold{margin:0; order:-1; flex-shrink:0;}
   /* 目次と一覧の間の幅調整バー(ドラッグで目次の幅を変更、ダブルクリックで標準に戻す) */
   #tocSplitter{
     display:none; flex-shrink:0; width:8px; margin:0 -12px 0 -8px; align-self:stretch; cursor:col-resize;
@@ -908,7 +916,7 @@
     </div>
     <div id="recordLayout">
       <aside id="tocAside">
-        <div class="tocHead">目次</div>
+        <div class="tocHead"><span class="tocTitle">目次</span><button type="button" id="btnTocFold" title="目次をたたむ">«</button></div>
         <nav id="tocList"></nav>
       </aside>
       <div id="tocSplitter" title="ドラッグで目次の幅を変更(ダブルクリックで標準に戻す)"></div>
@@ -2825,6 +2833,16 @@
     if(na) na.focus();
     await persistOrderFromDom("見出しの並べ替え");
   });
+  // 目次をたたむ/開く(状態はブラウザに保存)
+  const TOC_FOLD_KEY = "smart-capture-memo-toc-folded";
+  function setTocFolded(f){
+    $("recordLayout").classList.toggle("toc-folded", f);
+    $("btnTocFold").textContent = f ? "»" : "«"; $("btnTocFold").title = f ? "目次を開く" : "目次をたたむ";
+    try{ f ? localStorage.setItem(TOC_FOLD_KEY, "1") : localStorage.removeItem(TOC_FOLD_KEY); }catch(e){}
+  }
+  try{ setTocFolded(localStorage.getItem(TOC_FOLD_KEY) === "1"); }catch(e){}
+  $("btnTocFold").addEventListener("click", (e) => { e.stopPropagation(); setTocFolded(!$("recordLayout").classList.contains("toc-folded")); });
+  $("tocAside").addEventListener("click", () => { if($("recordLayout").classList.contains("toc-folded")) setTocFolded(false); }); // たたんだ帯のどこを押しても開く
   $("btnSectionPrev").addEventListener("click", () => moveSection(-1, true));
   $("btnSectionNext").addEventListener("click", () => moveSection(1, true));
   $("btnFoldAll").addEventListener("click", () => setAllSectionsCollapsed(true));
@@ -5749,7 +5767,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02.6"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.7"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5820,7 +5838,8 @@
     ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"],
     ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"],
     ["v06_2026-12-02.5","メモの装飾ボタンの説明も、画像の編集と同じく次の行に「⌨ ショートカット: Ctrl+B」の形で表示"],
-    ["v06_2026-12-02.6",["⋯ →「📄 PDF/画像を読み込む」: PDF はページを選んで1ページ1枚、画像はファイル名の順に、撮影と同じように一覧へ追加","一覧へのドラッグ&ドロップでも追加(行の上で離すとその行の直後)。PDF の表示部品(PDF.js)は PDF を読むときにだけ読み込む"]]
+    ["v06_2026-12-02.6",["⋯ →「📄 PDF/画像を読み込む」: PDF はページを選んで1ページ1枚、画像はファイル名の順に、撮影と同じように一覧へ追加","一覧へのドラッグ&ドロップでも追加(行の上で離すとその行の直後)。PDF の表示部品(PDF.js)は PDF を読むときにだけ読み込む"]],
+    ["v06_2026-12-02.7","目次をたたむ/開く(目次の右上の «。たたむと細い帯になり、押すと開く。状態は保存)"]
   ];
 
   const verLabel = $("verLabel");
