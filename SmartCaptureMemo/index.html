@@ -3734,7 +3734,48 @@
 
   // メモ内のMarkdown風記法(太字/黄色マーカー/文字色/リンク/裸のURL)をHTMLに変換する。
   // 必ず先にHTMLエスケープしてから記法を適用することでXSSを防止する
+  // 装飾が改行をまたぐ(例: 1行目の先頭と2行目の末尾に ==)と記法は1行ごとにしか効かないため、行ごとに閉じて次の行で開き直す。
+  // 太字・取り消し線・下線・マーカーは行をまたいで有効な記号を追い、[文字]{色} は行ごとに分ける(空行は対象外)。
+  // 書き出しHTMLにも同じ関数を埋め込むため、正規表現(バックスラッシュ)を使わずに書く
+  function isAlnumCh(ch){ var c = ch ? ch.charCodeAt(0) : 0; return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122); }
+  function splitMemoMarkupLines(t){
+    t = t || "";
+    if(t.indexOf("\\n") < 0) return t;
+    var marks = ["**", "~~", "__", "=="], usable = [];
+    for(var i = 0; i < marks.length; i++){ if(t.split(marks[i]).length % 2 === 1) usable.push(marks[i]); } // 対になっている記号だけ
+    var lines = t.split("\\n"), open = [], out = [];
+    for(var li = 0; li < lines.length; li++){
+      var line = lines[li];
+      if(!line.trim()){ out.push(line); continue; }
+      var head = open.join("");
+      for(var p = 0; p < line.length; ){
+        var hit = null;
+        for(var k = 0; k < usable.length; k++){ if(line.substr(p, 2) === usable[k]){ hit = usable[k]; break; } }
+        if(hit === "__" && isAlnumCh(line.charAt(p - 1)) && isAlnumCh(line.charAt(p + 2))) hit = null; // file__name のような名前の中の __ は装飾ではない
+        if(hit){ var at = open.indexOf(hit); if(at >= 0) open.splice(at, 1); else open.push(hit); p += 2; } else p++;
+      }
+      out.push(head + line + open.slice().reverse().join(""));
+    }
+    t = out.join("\\n");
+    var cols = ["red", "blue", "green", "black"];
+    for(var c = 0; c < cols.length; c++){
+      var tail = "]{" + cols[c] + "}", res = "", pos = 0;
+      while(true){
+        var e = t.indexOf(tail, pos); if(e < 0) break;
+        var st = t.lastIndexOf("[", e);
+        if(st < pos){ res += t.slice(pos, e + tail.length); pos = e + tail.length; continue; }
+        var inner = t.slice(st + 1, e);
+        res += t.slice(pos, st);
+        if(inner.indexOf("\\n") >= 0) res += inner.split("\\n").map(function(l){ return l.trim() ? "[" + l + tail : l; }).join("\\n");
+        else res += "[" + inner + tail;
+        pos = e + tail.length;
+      }
+      t = res + t.slice(pos);
+    }
+    return t;
+  }
   function renderMemoMarkdown(text){
+    text = splitMemoMarkupLines(text);
     var escaped = (text || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
     var html = escaped;
     html = html.replace(/\\[([^\\]\\n]+)\\]\\((https?:\\/\\/(?:[^\\s()]|\\([^\\s()]*\\))+)\\)/g, function(_, label, url){
@@ -4466,7 +4507,48 @@
   const LIGHTBOX_CAPTION_RESERVE = 112; // コメント欄の固定高さ(約5行)。CSSの#lightboxCaptionのheightと同じ値
   // メモ内のMarkdown風記法(太字/黄色マーカー/文字色/リンク/裸のURL)をHTMLに変換する。
   // 必ず先にHTMLエスケープしてから記法を適用することでXSSを防止する
+  // 装飾が改行をまたぐ(例: 1行目の先頭と2行目の末尾に ==)と記法は1行ごとにしか効かないため、行ごとに閉じて次の行で開き直す。
+  // 太字・取り消し線・下線・マーカーは行をまたいで有効な記号を追い、[文字]{色} は行ごとに分ける(空行は対象外)。
+  // 書き出しHTMLにも同じ関数を埋め込むため、正規表現(バックスラッシュ)を使わずに書く
+  function isAlnumCh(ch){ var c = ch ? ch.charCodeAt(0) : 0; return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122); }
+  function splitMemoMarkupLines(t){
+    t = t || "";
+    if(t.indexOf("\n") < 0) return t;
+    var marks = ["**", "~~", "__", "=="], usable = [];
+    for(var i = 0; i < marks.length; i++){ if(t.split(marks[i]).length % 2 === 1) usable.push(marks[i]); } // 対になっている記号だけ
+    var lines = t.split("\n"), open = [], out = [];
+    for(var li = 0; li < lines.length; li++){
+      var line = lines[li];
+      if(!line.trim()){ out.push(line); continue; }
+      var head = open.join("");
+      for(var p = 0; p < line.length; ){
+        var hit = null;
+        for(var k = 0; k < usable.length; k++){ if(line.substr(p, 2) === usable[k]){ hit = usable[k]; break; } }
+        if(hit === "__" && isAlnumCh(line.charAt(p - 1)) && isAlnumCh(line.charAt(p + 2))) hit = null; // file__name のような名前の中の __ は装飾ではない
+        if(hit){ var at = open.indexOf(hit); if(at >= 0) open.splice(at, 1); else open.push(hit); p += 2; } else p++;
+      }
+      out.push(head + line + open.slice().reverse().join(""));
+    }
+    t = out.join("\n");
+    var cols = ["red", "blue", "green", "black"];
+    for(var c = 0; c < cols.length; c++){
+      var tail = "]{" + cols[c] + "}", res = "", pos = 0;
+      while(true){
+        var e = t.indexOf(tail, pos); if(e < 0) break;
+        var st = t.lastIndexOf("[", e);
+        if(st < pos){ res += t.slice(pos, e + tail.length); pos = e + tail.length; continue; }
+        var inner = t.slice(st + 1, e);
+        res += t.slice(pos, st);
+        if(inner.indexOf("\n") >= 0) res += inner.split("\n").map(function(l){ return l.trim() ? "[" + l + tail : l; }).join("\n");
+        else res += "[" + inner + tail;
+        pos = e + tail.length;
+      }
+      t = res + t.slice(pos);
+    }
+    return t;
+  }
   function renderMemoMarkdown(text){
+    text = splitMemoMarkupLines(text);
     const escaped = (text || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
     let html = escaped;
     // [表示文字](URL)(URL内に()が1組含まれるケース(Wikipediaの曖昧さ回避ページ等)も
@@ -5494,7 +5576,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02.2"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.3"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5561,7 +5643,8 @@
     ["v06_2026-12-01.2","画像の編集: 枠・ぼかし・塗り潰し・文字を回転(👆選択で1つ選ぶと上に白い● → ドラッグで回す、Shift で15°刻み)。回転したまま大きさの変更・移動も可"],
     ["v06_2026-12-01.3",["画像の編集: 描いた直後は選択状態になり、道具を切り替えずに ● で調整できる(色・サイズ・Delete も効く)","道具をキーで切り替え(V 選択・A 矢印・L 線・R 枠・M マーカー・T 文字・N 番号・B ぼかし・F 塗り潰し・C トリミング)","Ctrl を押している間は一時的に選択、右クリックで選択と直前の道具を行き来"]],
     ["v06_2026-12-02","画像の編集: 道具ボタンの説明で、ショートカットを次の行に「⌨ ショートカット: A キー」と表示"],
-    ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"]
+    ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"],
+    ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"]
   ];
 
   const verLabel = $("verLabel");

@@ -132,6 +132,18 @@ test('メモの貼り付け: 色・太字などは残し、大きさ・フォン
   eq(await page.evaluate(() => window.__plainDefault), true, 'Ctrl+Shift+V は変換しない(ブラウザの文字だけ貼り付けに任せる)');
 });
 
+test('メモの装飾: 改行をまたぐ装飾(==1行目〜2行目==)が一覧・書き出しHTMLとも行ごとに効く', async ({ page, ctx }) => {
+  await seed(page, [{ m: '==AAA\nBBB==', h: false }, { m: '**太字\n続き**と普通', h: false }, { m: 'file__name\nx__y', h: false }]);
+  const marks = await page.evaluate(() => [...document.querySelectorAll('#captureList .memoPreview')].map((d) => d.querySelectorAll('mark,b,u').length));
+  eq(marks, [2, 2, 0], '一覧のプレビュー');
+  const f = await exportHtml(page, 'ml.html');
+  const p2 = await ctx.newPage(); const errs = []; p2.on('pageerror', (e) => errs.push(e.message));
+  await p2.goto('file://' + f); await p2.waitForTimeout(500);
+  const txt = await p2.evaluate(() => document.body.innerHTML);
+  ok((txt.match(/<mark>AAA<\/mark>/g) || []).length >= 1 && (txt.match(/<mark>BBB<\/mark>/g) || []).length >= 1, '書き出しHTMLでもマーカー');
+  ok(/<b>続き<\/b>/.test(txt), '書き出しHTMLでも太字'); eq(errs, [], '書き出しHTMLのエラー');
+});
+
 test('並び替え: Shift+Alt(行・見出しはセクションごと・選択なしは現在の見出し)と Ctrl+Z', async ({ page }) => {
   await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }, { m: 'H2' }, { s: 1, m: 'b' }, { m: 'H3' }], { 'smart-capture-memo-current-section': '5' });
   await page.click(item(4, '.drag-handle')); await page.keyboard.press('Shift+Alt+ArrowUp'); await page.waitForTimeout(400);
