@@ -198,18 +198,28 @@ test('並び替え: 見出しのドラッグ(一時的にたたむ)と目次の�
   eq(await list(page), 'H1,[a],H3,[c],H2,[b]', 'H3 を H2 の前へ');
   const hid2 = await page.evaluate(() => [...document.querySelectorAll('#captureList > .item')].filter((d) => d.hidden).map((d) => d.querySelector('textarea').value));
   eq(hid2, ['b'], '開閉状態が元に戻る(H2 だけ閉じたまま)');
+  const lb = await page.locator('#tocLines').boundingBox(); await page.mouse.move(lb.x + 8, lb.y + lb.height / 2); await page.waitForTimeout(300); // 右端の線に乗せて目次を開く
   const a = await page.locator('#tocList a[data-id="1"]').boundingBox(), l = await page.locator('#tocList a[data-id="3"]').boundingBox();
-  await page.mouse.move(a.x + 20, a.y + 5); await page.mouse.down(); await page.mouse.move(a.x + 22, a.y + 9, { steps: 3 }); await page.mouse.move(l.x + 20, l.y + l.height - 3, { steps: 15 }); await page.mouse.move(l.x + 21, l.y + l.height - 2, { steps: 3 }); await page.waitForTimeout(300); await page.mouse.up(); await page.waitForTimeout(500);
+  await page.mouse.move(a.x + 20, a.y + 5); await page.mouse.down(); await page.mouse.move(a.x + 22, a.y + 9, { steps: 3 }); await page.mouse.move(l.x + 20, l.y + l.height - 3, { steps: 15 }); await page.mouse.move(l.x + 21, l.y + l.height - 2, { steps: 3 }); await page.waitForTimeout(300);
+  ok(/「H1」を「H2」の後ろへ/.test(await page.textContent('#tocDropTip')) && await page.isVisible('#tocDropTip'), '移動先の吹き出し: ' + await page.textContent('#tocDropTip'));
+  await page.mouse.up(); await page.waitForTimeout(500);
   eq(await list(page), 'H3,[c],H2,[b],H1,[a]', '目次で H1 を末尾へ');
 });
 
-test('目次: たたむ/開く(状態を保持)', async ({ page }) => {
-  await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }], { 'smart-capture-memo-toc-folded': null });
-  const folded = () => page.evaluate(() => document.getElementById('recordLayout').classList.contains('toc-folded'));
-  await page.click('#btnTocFold'); eq(await folded(), true, 'たたむ');
-  ok(!(await page.isVisible('#tocList')), '目次の項目が隠れる');
-  await page.reload(); await page.waitForTimeout(400); eq(await folded(), true, '再読み込み後もたたんだまま');
-  await page.click('#tocAside .tocTitle'); eq(await folded(), false, '帯を押すと開く');
+test('目次: 右端の線・マウスを乗せて開く・クリックで移動・📌で固定(状態を保持)', async ({ page }) => {
+  await seed(page, [{ m: 'H1' }, { s: 0, m: 'a' }, { m: 'H2' }, { m: 'H3' }], { 'smart-capture-memo-toc-pinned': null, 'smart-capture-memo-current-section': '1' });
+  eq(await page.locator('#tocLines i').count(), 3, '見出しの数だけ線');
+  eq(await page.getAttribute('#tocLines i.active', 'data-id'), '1', '今の見出しの線が強調');
+  ok(!(await page.isVisible('#tocList')), 'ふだんは目次の一覧は閉じている');
+  const lb = await page.locator('#tocLines').boundingBox(); await page.mouse.move(lb.x + 8, lb.y + lb.height / 2); await page.waitForTimeout(300);
+  ok(await page.isVisible('#tocList'), 'マウスを乗せると開く');
+  await page.mouse.move(300, 400); await page.waitForTimeout(300); ok(!(await page.isVisible('#tocList')), '離れると閉じる');
+  await page.mouse.move(lb.x + 8, lb.y + lb.height / 2); await page.waitForTimeout(300); await page.click('#tocList a[data-id="4"]'); await page.mouse.move(300, 400); await page.waitForTimeout(400);
+  eq(await page.getAttribute('#tocLines i.active', 'data-id'), '4', '目次のクリックでその見出しが現在に(線も切り替わる)');
+  await page.mouse.move(lb.x + 8, lb.y + lb.height / 2); await page.waitForTimeout(300); await page.click('#btnTocPin');
+  await page.mouse.move(300, 400); await page.waitForTimeout(300); ok(await page.isVisible('#tocList'), '📌で開いたまま');
+  await page.reload(); await page.waitForTimeout(400); ok(await page.isVisible('#tocList'), '再読み込み後も固定');
+  await seed(page, [{ s: 0, m: 'a' }]); ok(!(await page.isVisible('#tocRail')), '見出しが無ければ目次を出さない');
 });
 
 test('複数選択: Ctrl/Shift クリック・見出しへ移動・まとめて削除・Ctrl+Z・クリックで解除', async ({ page }) => {

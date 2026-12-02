@@ -12,6 +12,7 @@ scene('gif-reorder', async (page, h, start) => {
   await page.mouse.move(t.x + 30, t.y + 6, { steps: 45 }); await page.mouse.move(t.x + 31, t.y + 5, { steps: 3 }); await h.wait(700);
   await page.mouse.up(); await h.wait(1500);
   // 目次で「前回の振り返り」を一番下へ
+  const rl = await page.locator('#tocLines').boundingBox(); await h.move(rl.x + 8, rl.y + rl.height / 2); await h.wait(700); // 右端の線に乗せて目次を開く
   const a = await h.center('#tocList a[data-id="1"]');
   const lb = await page.locator('#tocList a[data-id="3"]').boundingBox();
   await h.drag(a, [lb.x + 40, lb.y + lb.height - 3], { after: 1500, pause: 500 });
