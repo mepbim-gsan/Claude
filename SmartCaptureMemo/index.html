@@ -720,6 +720,23 @@
   /* alert()/confirm()の代替モーダル。Edgeのサイドパネル等、ネイティブの
      ブロッキングダイアログが表示されないブラウザコンテキストでも機能するよう、
      自前のモーダルで同等の確認/通知を行う(他のモーダルより手前に出す) */
+  #pdfPicker{position:fixed; inset:0; z-index:125; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:20px;}
+  #pdfPicker[hidden]{display:none;}
+  #pdfBox{background:var(--panel); border:1px solid var(--border); border-radius:12px; width:min(1000px, 100%); max-height:100%; display:flex; flex-direction:column; gap:8px; padding:14px;}
+  #pdfHead{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+  #pdfHead #pdfInfo{color:var(--sub); font-size:12px;}
+  #pdfHead .pdfSp{flex:1;}
+  #pdfHint{color:var(--sub); font-size:12px;}
+  #pdfGrid{flex:1; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; padding:4px; min-height:200px; align-content:start; align-items:start;}
+  .pdfThumb{border:2px solid var(--border); border-radius:8px; padding:6px; cursor:pointer; background:var(--surface2); display:flex; flex-direction:column; align-items:center; gap:4px; user-select:none;}
+  .pdfThumb canvas{max-width:100%; height:auto; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3);}
+  .pdfThumb .pdfNo{font-size:12px; color:var(--sub);}
+  .pdfThumb.on{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--surface2));}
+  .pdfThumb.on .pdfNo{color:var(--accent); font-weight:700;}
+  #pdfFoot{display:flex; align-items:center; gap:8px; justify-content:flex-end;}
+  #pdfFoot #pdfSelCount{margin-right:auto; color:var(--sub); font-size:13px;}
+  #page-record.dropping::after{content:"ここにドロップして PDF/画像を追加"; position:fixed; inset:12px; z-index:60; border:3px dashed var(--accent); border-radius:14px;
+    background:color-mix(in srgb, var(--accent) 12%, transparent); display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:700; color:var(--accent); pointer-events:none;}
   #msgModal{
     display:none; position:fixed; inset:0; z-index:130;
     background:rgba(0,0,0,.5); align-items:center; justify-content:center; padding:24px;
@@ -877,12 +894,14 @@
               <button class="secondary iconBtn" id="btnMore" type="button" title="その他の操作" aria-haspopup="true">⋯</button>
               <div id="moreMenu" hidden>
                 <button type="button" id="btnImport" title="書き出したHTMLを読み込んで続きから編集">📥 HTMLを読み込む</button>
+                <button type="button" id="btnImportMedia" title="PDF(ページを選んで)や画像ファイルを、撮影した画像と同じように一覧へ追加(一覧へドラッグ&ドロップでも可)">📄 PDF/画像を読み込む</button>
                 <button type="button" id="btnImageZip" title="記録一覧のキャプチャ画像をまとめて1つのZIPに保存(保存場所はその都度選択)">🖼 画像をZIPで保存</button>
                 <button type="button" id="btnRefreshList" title="一覧を更新(別のタブ/ウィンドウで追加されたキャプチャを反映。画面共有や範囲固定はそのまま維持)">🔄 一覧を更新</button>
                 <button type="button" class="dangerItem" id="btnClearAll">🗑 全削除</button>
               </div>
             </div>
             <input type="file" id="importFileInput" accept=".html,text/html" style="display:none;">
+            <input type="file" id="mediaFileInput" accept="application/pdf,.pdf,image/*" multiple style="display:none;">
           </div>
       </div>
           <div class="docInfo"><span id="docSaveState" hidden></span><span id="countLabel">0</span>件 ／ 書き出し目安 <span id="sizeEstimate">-</span> <span id="exportStatusMsg"></span></div>
@@ -993,6 +1012,24 @@
     <span class="sep"></span>
     <button type="button" class="ok" id="edDone" title="保存して閉じる(Esc)">✓ 完了</button>
     <div id="edHint"></div>
+  </div>
+</div>
+
+<div id="pdfPicker" hidden>
+  <div id="pdfBox">
+    <div id="pdfHead">
+      <b id="pdfName"></b><span id="pdfInfo"></span>
+      <span class="pdfSp"></span>
+      <button type="button" class="secondary" id="pdfAll">全ページ</button>
+      <button type="button" class="secondary" id="pdfNone">選択解除</button>
+    </div>
+    <div id="pdfHint">追加するページをクリックで選びます(Shift+クリックで範囲)</div>
+    <div id="pdfGrid"></div>
+    <div id="pdfFoot">
+      <span id="pdfSelCount"></span>
+      <button type="button" class="secondary" id="pdfCancel">キャンセル(Esc)</button>
+      <button type="button" class="ok" id="pdfAdd">追加</button>
+    </div>
   </div>
 </div>
 
@@ -1983,6 +2020,121 @@
         anchor = captureList.querySelector(`.item[data-id="${record.id}"]`);
       }
     }
+  });
+
+  // ---------- PDF/画像を読み込む(⋯メニュー・ドラッグ&ドロップ) ----------
+  // PDF はページを選ぶ画面を出して1ページ1枚の画像として追加。画像はファイル名の順にそのまま追加。画質は撮影と同じ基準(長辺1920px・JPEG)
+  // PDF.js は PDF を読むときにだけ読み込む(版は固定)。テストでは window.__SCM_PDFJS_BASE__ で読み込み先を差し替える
+  const PDFJS_BASE = window.__SCM_PDFJS_BASE__ || "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+  let pdfjsLib = null;
+  async function loadPdfJs(){
+    if(pdfjsLib) return pdfjsLib;
+    const m = await import(PDFJS_BASE + "pdf.min.mjs");
+    m.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.mjs";
+    pdfjsLib = m;
+    return m;
+  }
+  const isPdfFile = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  async function renderPdfPage(pdf, n, longEdge){
+    const page = await pdf.getPage(n);
+    const v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: longEdge / Math.max(v1.width, v1.height) });
+    const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    page.cleanup();
+    return c;
+  }
+  // ページを選ぶ画面。選んだページ番号の配列(キャンセルは null)を返す
+  function pickPdfPages(pdf, name){
+    return new Promise((resolve) => {
+      const picker = $("pdfPicker"), grid = $("pdfGrid"), n = pdf.numPages, sel = new Set();
+      let last = null, closed = false;
+      $("pdfName").textContent = name; $("pdfInfo").textContent = `全${n}ページ`;
+      grid.innerHTML = "";
+      const upd = () => {
+        grid.querySelectorAll(".pdfThumb").forEach((t) => t.classList.toggle("on", sel.has(+t.dataset.page)));
+        $("pdfSelCount").textContent = sel.size ? `${sel.size}ページを選択中` : "ページを選んでください";
+        $("pdfAdd").disabled = !sel.size; $("pdfAdd").textContent = sel.size ? `${sel.size}ページを追加` : "追加";
+      };
+      for(let i = 1; i <= n; i++){
+        const t = document.createElement("div"); t.className = "pdfThumb"; t.dataset.page = i;
+        t.innerHTML = `<div class="pdfNo">p.${i}</div>`;
+        t.addEventListener("click", (e) => {
+          if(e.shiftKey && last != null){ const [a, b] = [Math.min(last, i), Math.max(last, i)]; for(let k = a; k <= b; k++) sel.add(k); }
+          else{ sel.has(i) ? sel.delete(i) : sel.add(i); last = i; }
+          upd();
+        });
+        grid.appendChild(t);
+      }
+      upd(); picker.hidden = false;
+      (async () => { // 縮小画像は順に描く(ページ数が多くても先に操作できる)
+        for(let i = 1; i <= n && !closed; i++){
+          try{ const c = await renderPdfPage(pdf, i, 260); const t = grid.querySelector(`.pdfThumb[data-page="${i}"]`); if(t) t.insertBefore(c, t.firstChild); }catch(err){ console.warn("縮小画像を描けませんでした", i, err); }
+        }
+      })();
+      const finish = (v) => { closed = true; picker.hidden = true; document.removeEventListener("keydown", onKey, true); $("pdfAll").onclick = $("pdfNone").onclick = $("pdfCancel").onclick = $("pdfAdd").onclick = null; resolve(v); };
+      const onKey = (e) => { // 選択画面が開いている間は、撮影(Space)などのキーを止める
+        e.stopImmediatePropagation();
+        if(e.key === "Escape"){ e.preventDefault(); finish(null); }
+        else if(e.key === "Enter" && sel.size){ e.preventDefault(); finish([...sel].sort((a, b) => a - b)); }
+        else if((e.ctrlKey || e.metaKey) && (e.key || "").toLowerCase() === "a"){ e.preventDefault(); for(let k = 1; k <= n; k++) sel.add(k); upd(); }
+      };
+      document.addEventListener("keydown", onKey, true);
+      $("pdfAll").onclick = () => { for(let k = 1; k <= n; k++) sel.add(k); upd(); };
+      $("pdfNone").onclick = () => { sel.clear(); upd(); };
+      $("pdfCancel").onclick = () => finish(null);
+      $("pdfAdd").onclick = () => { if(sel.size) finish([...sel].sort((a, b) => a - b)); };
+    });
+  }
+  async function importMediaFiles(fileList, anchor){
+    const files = [...fileList].filter((f) => isPdfFile(f) || (f.type || "").startsWith("image/"))
+      .sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+    if(!files.length){ alertAsync("PDF または画像ファイルを選んでください。"); return; }
+    let added = 0;
+    const add = async (dataURL) => { const rec = await addCaptureRecord(dataURL, anchor); anchor = itemById(rec.id); added++; };
+    for(const f of files){
+      if(!isPdfFile(f)){
+        try{ await add(canvasToOptimizedDataURL(await loadImageCanvas(await blobToDataURL(f)))); }
+        catch(err){ console.error(err); alertAsync(`画像を読み込めませんでした: ${f.name}`); }
+        continue;
+      }
+      let lib;
+      try{ lib = await loadPdfJs(); }
+      catch(err){ console.error(err); alertAsync("PDF を表示する部品(PDF.js)を読み込めませんでした。インターネットにつながっているか確認してください。"); return; }
+      let pdf;
+      try{
+        const task = lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false });
+        task.onPassword = (update, reason) => { const pw = prompt(reason === 2 ? `パスワードが違います。もう一度入力してください(${f.name})` : `パスワードを入力してください(${f.name})`); if(pw == null) task.destroy(); else update(pw); };
+        pdf = await task.promise;
+      }catch(err){ console.error(err); if(!/destroy/i.test(String(err && err.message))) alertAsync(`PDF を開けませんでした: ${f.name}`); continue; }
+      const pages = await pickPdfPages(pdf, f.name);
+      if(pages){
+        showToast(`📄 ${pages.length}ページを読み込んでいます…`);
+        for(const n of pages){ await add(canvasToOptimizedDataURL(await renderPdfPage(pdf, n, 1920))); }
+      }
+      pdf.destroy();
+    }
+    if(added) showToast(`📄 ${added}枚を追加しました`);
+  }
+  let mediaInsertAnchor = null;
+  $("btnMore").addEventListener("pointerdown", () => { mediaInsertAnchor = getFocusedItem(); });
+  $("btnImportMedia").addEventListener("click", () => $("mediaFileInput").click());
+  $("mediaFileInput").addEventListener("change", async (e) => {
+    const files = [...e.target.files]; e.target.value = "";
+    if(files.length) await importMediaFiles(files, mediaInsertAnchor);
+  });
+  // ドラッグ&ドロップ(記録タブ。行の上で離すとその行の直後、それ以外は撮影と同じ位置)。一覧の並び替えのドラッグとは、ファイルを含むかで区別
+  const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+  let dropDepth = 0;
+  document.addEventListener("dragenter", (e) => { if(!hasFiles(e)) return; dropDepth++; if(currentTab === "record" && imgEditor.hidden) $("page-record").classList.add("dropping"); });
+  document.addEventListener("dragleave", (e) => { if(!hasFiles(e)) return; if(--dropDepth <= 0){ dropDepth = 0; $("page-record").classList.remove("dropping"); } });
+  document.addEventListener("dragover", (e) => { if(hasFiles(e)){ e.preventDefault(); e.dataTransfer.dropEffect = currentTab === "record" ? "copy" : "none"; } });
+  document.addEventListener("drop", async (e) => {
+    if(!hasFiles(e)) return;
+    e.preventDefault(); dropDepth = 0; $("page-record").classList.remove("dropping"); // ファイルを開いてページが移動しないように
+    if(currentTab !== "record" || !imgEditor.hidden) return;
+    const row = e.target.closest && e.target.closest("#captureList > .item");
+    await importMediaFiles(e.dataTransfer.files, row || null);
   });
 
   // ---------- 一覧描画 ----------
@@ -5597,7 +5749,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02.5"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.6"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5667,7 +5819,8 @@
     ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"],
     ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"],
     ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"],
-    ["v06_2026-12-02.5","メモの装飾ボタンの説明も、画像の編集と同じく次の行に「⌨ ショートカット: Ctrl+B」の形で表示"]
+    ["v06_2026-12-02.5","メモの装飾ボタンの説明も、画像の編集と同じく次の行に「⌨ ショートカット: Ctrl+B」の形で表示"],
+    ["v06_2026-12-02.6",["⋯ →「📄 PDF/画像を読み込む」: PDF はページを選んで1ページ1枚、画像はファイル名の順に、撮影と同じように一覧へ追加","一覧へのドラッグ&ドロップでも追加(行の上で離すとその行の直後)。PDF の表示部品(PDF.js)は PDF を読むときにだけ読み込む"]]
   ];
 
   const verLabel = $("verLabel");

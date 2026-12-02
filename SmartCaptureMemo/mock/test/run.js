@@ -31,6 +31,7 @@ const eq = (a, b, msg) => { const A = JSON.stringify(a), B = JSON.stringify(b); 
 async function openPage(browser, url = FILE_URL){
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, acceptDownloads: true });
   await ctx.addInitScript(initScript);
+  if(url.startsWith('http')) await ctx.addInitScript(() => { window.__SCM_PDFJS_BASE__ = location.origin + '/__pdfjs/'; });
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if(m.type() === 'error' && !/保存先フォルダへの書き込みに失敗|書き込みの書き出しに失敗/.test(m.text())) errors.push(m.text()); });
@@ -66,6 +67,16 @@ async function exportHtml(page, name = 'out.html'){
   const p = path.join(OUT, name); await d.saveAs(p); return p;
 }
 const exportData = (file) => { const h = fs.readFileSync(file, 'utf8'); return { data: JSON.parse(h.match(/var DATA = (\[.*?\]);\n/s)[1]), meta: JSON.parse(h.match(/var META = (\{.*?\});\n/s)[1]) }; };
+
+// PDF.js(本番は使うときに CDN から読み込む)をテスト用に npm から取ってきて、内蔵サーバーから配る
+function ensurePdfjs(){
+  const dir = path.join(OUT, 'pdfjs', 'package', 'build');
+  if(!fs.existsSync(path.join(dir, 'pdf.min.mjs'))){
+    const { execSync } = require('child_process'); const d = path.join(OUT, 'pdfjs'); fs.mkdirSync(d, { recursive: true });
+    execSync('npm pack pdfjs-dist@4.10.38 --silent', { cwd: d }); execSync('tar -xzf pdfjs-dist-4.10.38.tgz', { cwd: d });
+  }
+  return dir;
+}
 
 // ---------- テスト ----------
 test('起動: エラーなし・空の一覧・バージョン表記', async ({ page }) => {
@@ -411,6 +422,45 @@ test('履歴: 消した履歴が他の端末から書き戻されても復活し
   eq(json.map((e) => e.title).sort(), ['C'], '履歴JSONにも残らない');
 }, { http: true });
 
+test('PDF/画像を読み込む: メニュー(画像は名前順・PDF はページを選ぶ)とドラッグ&ドロップ', async ({ page, ctx }) => {
+  // テスト用の PDF(3ページ)と画像2枚を作る
+  const pg = await ctx.newPage();
+  await pg.setContent('<style>@page{size:A4 landscape;margin:0}div{height:150mm;font:80px sans-serif;display:flex;align-items:center;justify-content:center}div+div{break-before:page}</style><div>Page 1</div><div>Page 2</div><div>Page 3</div>');
+  await pg.pdf({ path: path.join(OUT, 'test.pdf'), landscape: true, format: 'A4' }); await pg.close();
+  const mkPng = async (name, color) => { const b64 = await page.evaluate((c) => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 400, 300); return cv.toDataURL('image/png').split(',')[1]; }, color); fs.writeFileSync(path.join(OUT, name), Buffer.from(b64, 'base64')); };
+  await mkPng('b.png', '#00f'); await mkPng('a.png', '#f00');
+  await seed(page, [{ m: 'H1' }, { m: 'H2' }], { 'smart-capture-memo-current-section': '1' });
+  const fc = page.waitForEvent('filechooser'); await page.click('#btnMore'); await page.click('#btnImportMedia');
+  await (await fc).setFiles([path.join(OUT, 'test.pdf'), path.join(OUT, 'b.png'), path.join(OUT, 'a.png')]);
+  await page.waitForSelector('#pdfPicker:not([hidden])', { timeout: 15000 });
+  eq(await page.textContent('#pdfInfo'), '全3ページ', 'ページ数');
+  await page.waitForSelector('.pdfThumb[data-page="3"] canvas', { timeout: 15000 });
+  await page.click('.pdfThumb[data-page="1"]'); await page.click('.pdfThumb[data-page="3"]', { modifiers: ['Shift'] });
+  eq(await page.textContent('#pdfAdd'), '3ページを追加', 'Shift で範囲選択');
+  if(process.env.SHOT) await page.screenshot({ path: path.join(OUT, 'pdfpicker.png') });
+  await page.click('.pdfThumb[data-page="2"]'); // 2ページ目を外す
+  await page.keyboard.press('Space'); await page.waitForTimeout(200); // 選択画面の間は撮影しない
+  await page.click('#pdfAdd'); await page.waitForTimeout(2500);
+  eq(await list(page), 'H1,[],[],[],[],H2', '画像2枚+PDF 2ページが現在の見出し H1 へ');
+  const rec = await dbAll(page);
+  const dims = await page.evaluate((us) => Promise.all(us.map((u) => new Promise((r) => { const im = new Image(); im.onload = () => r([im.width, im.height]); im.src = u; }))), rec.filter((r) => r.dataURL).map((r) => r.dataURL));
+  eq(dims.slice(0, 2), [[400, 300], [400, 300]], '画像は元の大きさ');
+  ok(dims[2][0] === 1920 && dims[3][0] === 1920, 'PDF のページは長辺1920px: ' + JSON.stringify(dims));
+  ok(rec.filter((r) => r.dataURL).every((r) => r.memo === '' && r.dataURL.startsWith('data:image/jpeg')), 'メモは空・JPEG');
+  const colors = await page.evaluate((us) => Promise.all(us.map((u) => new Promise((r) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 4, 4); const d = g.getImageData(1, 1, 1, 1).data; r(d[0] > 200 ? 'red' : d[2] > 200 ? 'blue' : 'other'); }; im.src = u; }))), rec.filter((r) => r.dataURL).slice(0, 2).map((r) => r.dataURL));
+  eq(colors, ['red', 'blue'], 'ファイル名の順(a→b)');
+  // ドラッグ&ドロップ: H2 の行の上へ PDF を落とし、2ページ目だけ追加 → H2 の直後
+  await page.evaluate(async () => { const b = await (await fetch('/__out/test.pdf')).blob(); const dt = new DataTransfer(); dt.items.add(new File([b], 'drop.pdf', { type: 'application/pdf' }));
+    const row = document.querySelector('#captureList > .item[data-id="2"]'); ['dragenter', 'dragover', 'drop'].forEach((t) => row.dispatchEvent(new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true }))); });
+  await page.waitForSelector('#pdfPicker:not([hidden])', { timeout: 15000 });
+  await page.click('.pdfThumb[data-page="2"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(1500);
+  eq(await list(page), 'H1,[],[],[],[],H2,[]', 'ドロップした行の直後に追加');
+  // Esc でキャンセル
+  await page.evaluate(async () => { const b = await (await fetch('/__out/test.pdf')).blob(); const dt = new DataTransfer(); dt.items.add(new File([b], 'x.pdf', { type: 'application/pdf' })); document.getElementById('captureList').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); });
+  await page.waitForSelector('#pdfPicker:not([hidden])', { timeout: 15000 }); await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  ok(await page.locator('#pdfPicker[hidden]').count() === 1, 'Esc で閉じる'); eq(await list(page), 'H1,[],[],[],[],H2,[]', 'キャンセルでは追加しない');
+}, { http: true, pdfjs: true });
+
 test('htmlpreview 互換: script を書き換えた状態でも動く', async ({ browser }) => {
   let s = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   s = s.replace(/<script(\s|>)/gi, '<script type="text/htmlpreview"$1');
@@ -432,7 +482,9 @@ test('htmlpreview 互換: script を書き換えた状態でも動く', async ({
   let server = null, base = null;
   const need = tests.filter((t) => !filter || t.name.includes(filter));
   if(need.some((t) => t.opts.http)){
-    server = http.createServer((req, res) => { const p = path.join(ROOT, decodeURIComponent(req.url.split('?')[0])); fs.readFile(p, (e, d) => { if(e){ res.writeHead(404); res.end(); return; } res.writeHead(200, { 'Content-Type': p.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' }); res.end(d); }); });
+    const pdfjsDir = ensurePdfjs();
+    server = http.createServer((req, res) => { const u = decodeURIComponent(req.url.split('?')[0]);
+      const p = u.startsWith('/__pdfjs/') ? path.join(pdfjsDir, u.slice(9)) : u.startsWith('/__out/') ? path.join(OUT, u.slice(7)) : path.join(ROOT, u); fs.readFile(p, (e, d) => { if(e){ res.writeHead(404); res.end(); return; } res.writeHead(200, { 'Content-Type': p.endsWith('.html') ? 'text/html; charset=utf-8' : /\.m?js$/.test(p) ? 'text/javascript' : p.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' }); res.end(d); }); });
     await new Promise((r) => server.listen(0, r)); base = `http://localhost:${server.address().port}/index.html`;
   }
   const browser = await chromium.launch(); let pass = 0; const fails = []; const t0 = Date.now();
