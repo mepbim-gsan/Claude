@@ -88,7 +88,7 @@
   .headerLink:hover{color:var(--text); border-color:var(--sub);}
   #btnTheme{padding:6px 10px; font-size:14px; line-height:1;}
 
-  main{padding:14px 16px; max-width:1180px; margin:0 auto;}
+  main{padding:14px 16px; max-width:1400px; margin:0 auto;}
 
   /* タブ: 非表示のページはdisplay:noneにする。ただし範囲タブは画面共有の映像(video)を
      保持しているため、他のタブを表示中もレイアウトを保ったまま画面外へ退避させる
@@ -114,28 +114,30 @@
   .navBtn{padding:7px 10px; font-size:12px;}
   #recordLayout{display:flex; gap:16px; align-items:flex-start;}
   #recordMain{flex:1; min-width:0;}
-  #tocAside{
-    display:none; width:var(--toc-w, 220px); flex-shrink:0; position:sticky;
-    top:calc(var(--header-h, 0px) + var(--record-toolbar-h, 0px) + 8px);
-    max-height:calc(100vh - var(--header-h, 0px) - var(--record-toolbar-h, 0px) - 24px); overflow-y:auto;
-    background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px 8px;
-  }
-  .tocHead{font-size:11px; color:var(--sub); font-weight:600; margin:0 6px 6px;}
-  /* 目次と一覧の間の幅調整バー(ドラッグで目次の幅を変更、ダブルクリックで標準に戻す) */
-  #tocSplitter{
-    display:none; flex-shrink:0; width:8px; margin:0 -12px 0 -8px; align-self:stretch; cursor:col-resize;
-    position:relative; touch-action:none;
-  }
-  #tocSplitter::after{
-    content:""; position:absolute; top:0; bottom:0; left:3px; width:2px; border-radius:2px; background:transparent;
-  }
-  #tocSplitter:hover::after, #tocSplitter.dragging::after{background:var(--accent);}
+  /* ---------- 目次(右端に見出しの数だけ短い線。マウスを乗せると一覧が開く。📌で開いたまま固定) ---------- */
+  #tocRail{display:none; position:fixed; right:10px; top:50%; transform:translateY(-50%); z-index:18; align-items:center;}
   @media (min-width:900px){
-    #tocAside{display:block;}
-    #tocSplitter{display:block;}
+    #tocRail{display:flex;}
+    #recordLayout{padding-right:36px;} /* 右端の線に一覧が重ならないように */
   }
-  /* 見出しが無いときは目次欄を出さず、一覧を横いっぱいに使う */
-  #recordLayout.no-toc #tocAside, #recordLayout.no-toc #tocSplitter{display:none;}
+  #recordLayout.no-toc #tocRail{display:none;}
+  #recordLayout.no-toc{padding-right:0;}
+  #tocLines{display:flex; flex-direction:column; gap:7px; padding:10px 6px; cursor:pointer; max-height:80vh; overflow:hidden;}
+  #tocLines i{display:block; width:14px; height:2px; border-radius:2px; background:var(--sub); opacity:.55; flex-shrink:0;}
+  #tocLines i.active{width:20px; height:3px; background:var(--accent); opacity:1;}
+  #tocPanel{position:absolute; right:0; top:50%; transform:translateY(-50%); width:var(--toc-w, 260px); max-height:75vh; overflow-y:auto;
+    background:var(--panel); border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 28px rgba(0,0,0,.2); padding:10px 8px;
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .12s;}
+  #tocRail:hover #tocPanel, #tocRail.pinned #tocPanel, #tocRail.dragging #tocPanel, #tocRail:has(:focus-visible) #tocPanel{opacity:1; visibility:visible; pointer-events:auto;}
+  #tocRail:hover #tocLines, #tocRail.pinned #tocLines, #tocRail.dragging #tocLines{visibility:hidden;}
+  .tocHead{font-size:11px; color:var(--sub); font-weight:600; margin:0 6px 4px; display:flex; align-items:center; gap:4px;}
+  #btnTocPin{margin-left:auto; padding:2px 6px; font-size:12px; line-height:1.2; background:transparent; color:var(--sub); border:1px solid transparent; border-radius:6px; cursor:pointer;}
+  #btnTocPin:hover{border-color:var(--border); color:var(--text);}
+  #tocRail.pinned #btnTocPin{border-color:var(--accent); color:var(--accent);}
+  .tocHint{font-size:10.5px; color:var(--sub); margin:0 6px 6px;}
+  /* 固定(📌)したときは、広い画面でも目次が一覧に重ならないよう右に余白を取る */
+  body.toc-pinned #recordLayout{padding-right:calc(max(36px, 300px - (100vw - 1400px) / 2));}
+  #tocDropTip{position:fixed; z-index:40; pointer-events:none; background:var(--accent); color:#fff; font-size:12px; padding:3px 8px; border-radius:6px; white-space:nowrap; display:none; box-shadow:0 2px 8px rgba(0,0,0,.25);}
   /* 日付・タイトル・HTML保存もスクロール追従のツールバー内に置き、一覧のどこからでも保存できるようにする。
      広い幅では見出しナビと同じ行、狭い幅では折り返して次の行に並ぶ */
   #navDocRow{margin-top:8px; gap:8px 16px; align-items:center;}
@@ -343,9 +345,13 @@
     color:var(--text); font-size:12px; border-left:3px solid transparent;
   }
   #tocList a:hover{background:var(--surface2);}
-  #tocList a.toc-dragging{opacity:.4;}
-  #tocList a.drop-before{box-shadow:inset 0 2px 0 var(--accent);}
-  #tocList a.drop-after{box-shadow:inset 0 -2px 0 var(--accent);}
+  #tocList a{position:relative;}
+  #tocList a.toc-dragging{opacity:.35; outline:2px dashed var(--accent); outline-offset:-2px;}
+  /* 並び替えの移動先: 項目の上か下に太い線と● */
+  #tocList a.drop-before::before, #tocList a.drop-after::after{content:""; position:absolute; left:4px; right:4px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none;}
+  #tocList a.drop-before::before{top:-2px;} #tocList a.drop-after::after{bottom:-2px;}
+  #tocList a.drop-before .tocLabel::before, #tocList a.drop-after .tocLabel::before{content:""; position:absolute; left:0; width:9px; height:9px; border-radius:50%; background:var(--accent); pointer-events:none;}
+  #tocList a.drop-before .tocLabel::before{top:-5px;} #tocList a.drop-after .tocLabel::before{bottom:-5px;}
   #tocList a.active{border-left-color:var(--accent); color:var(--accent); font-weight:700; background:var(--surface2);}
   #tocList .tocLabel{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   #tocList .tocCount{flex-shrink:0; display:flex; gap:6px; font-size:10px; color:var(--sub); font-weight:400;}
@@ -720,6 +726,23 @@
   /* alert()/confirm()の代替モーダル。Edgeのサイドパネル等、ネイティブの
      ブロッキングダイアログが表示されないブラウザコンテキストでも機能するよう、
      自前のモーダルで同等の確認/通知を行う(他のモーダルより手前に出す) */
+  #pdfPicker{position:fixed; inset:0; z-index:125; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:20px;}
+  #pdfPicker[hidden]{display:none;}
+  #pdfBox{background:var(--panel); border:1px solid var(--border); border-radius:12px; width:min(1000px, 100%); max-height:100%; display:flex; flex-direction:column; gap:8px; padding:14px;}
+  #pdfHead{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+  #pdfHead #pdfInfo{color:var(--sub); font-size:12px;}
+  #pdfHead .pdfSp{flex:1;}
+  #pdfHint{color:var(--sub); font-size:12px;}
+  #pdfGrid{flex:1; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; padding:4px; min-height:200px; align-content:start; align-items:start;}
+  .pdfThumb{border:2px solid var(--border); border-radius:8px; padding:6px; cursor:pointer; background:var(--surface2); display:flex; flex-direction:column; align-items:center; gap:4px; user-select:none;}
+  .pdfThumb canvas{max-width:100%; height:auto; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3);}
+  .pdfThumb .pdfNo{font-size:12px; color:var(--sub);}
+  .pdfThumb.on{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--surface2));}
+  .pdfThumb.on .pdfNo{color:var(--accent); font-weight:700;}
+  #pdfFoot{display:flex; align-items:center; gap:8px; justify-content:flex-end;}
+  #pdfFoot #pdfSelCount{margin-right:auto; color:var(--sub); font-size:13px;}
+  #page-record.dropping::after{content:"ここにドロップして PDF/画像を追加"; position:fixed; inset:12px; z-index:60; border:3px dashed var(--accent); border-radius:14px;
+    background:color-mix(in srgb, var(--accent) 12%, transparent); display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:700; color:var(--accent); pointer-events:none;}
   #msgModal{
     display:none; position:fixed; inset:0; z-index:130;
     background:rgba(0,0,0,.5); align-items:center; justify-content:center; padding:24px;
@@ -877,22 +900,28 @@
               <button class="secondary iconBtn" id="btnMore" type="button" title="その他の操作" aria-haspopup="true">⋯</button>
               <div id="moreMenu" hidden>
                 <button type="button" id="btnImport" title="書き出したHTMLを読み込んで続きから編集">📥 HTMLを読み込む</button>
+                <button type="button" id="btnImportMedia" title="PDF(ページを選んで)や画像ファイルを、撮影した画像と同じように一覧へ追加(一覧へドラッグ&ドロップでも可)">📄 PDF/画像を読み込む</button>
                 <button type="button" id="btnImageZip" title="記録一覧のキャプチャ画像をまとめて1つのZIPに保存(保存場所はその都度選択)">🖼 画像をZIPで保存</button>
                 <button type="button" id="btnRefreshList" title="一覧を更新(別のタブ/ウィンドウで追加されたキャプチャを反映。画面共有や範囲固定はそのまま維持)">🔄 一覧を更新</button>
                 <button type="button" class="dangerItem" id="btnClearAll">🗑 全削除</button>
               </div>
             </div>
             <input type="file" id="importFileInput" accept=".html,text/html" style="display:none;">
+            <input type="file" id="mediaFileInput" accept="application/pdf,.pdf,image/*" multiple style="display:none;">
           </div>
       </div>
           <div class="docInfo"><span id="docSaveState" hidden></span><span id="countLabel">0</span>件 ／ 書き出し目安 <span id="sizeEstimate">-</span> <span id="exportStatusMsg"></span></div>
     </div>
     <div id="recordLayout">
-      <aside id="tocAside">
-        <div class="tocHead">目次</div>
-        <nav id="tocList"></nav>
-      </aside>
-      <div id="tocSplitter" title="ドラッグで目次の幅を変更(ダブルクリックで標準に戻す)"></div>
+      <div id="tocRail">
+        <div id="tocLines" title="目次(マウスを乗せると開く)"></div>
+        <div id="tocPanel">
+          <div class="tocHead"><span class="tocTitle">目次</span><button type="button" id="btnTocPin" title="開いたまま固定する">📌</button></div>
+          <div class="tocHint">クリックでその見出しへ・ドラッグで並び替え(中身ごと移動)</div>
+          <nav id="tocList"></nav>
+        </div>
+      </div>
+      <div id="tocDropTip"></div>
       <div id="recordMain">
         <div id="captureList"><div class="empty">まだキャプチャがありません</div></div>
       </div>
@@ -993,6 +1022,24 @@
     <span class="sep"></span>
     <button type="button" class="ok" id="edDone" title="保存して閉じる(Esc)">✓ 完了</button>
     <div id="edHint"></div>
+  </div>
+</div>
+
+<div id="pdfPicker" hidden>
+  <div id="pdfBox">
+    <div id="pdfHead">
+      <b id="pdfName"></b><span id="pdfInfo"></span>
+      <span class="pdfSp"></span>
+      <button type="button" class="secondary" id="pdfAll">全ページ</button>
+      <button type="button" class="secondary" id="pdfNone">選択解除</button>
+    </div>
+    <div id="pdfHint">追加するページをクリックで選びます(Shift+クリックで範囲)</div>
+    <div id="pdfGrid"></div>
+    <div id="pdfFoot">
+      <span id="pdfSelCount"></span>
+      <button type="button" class="secondary" id="pdfCancel">キャンセル(Esc)</button>
+      <button type="button" class="ok" id="pdfAdd">追加</button>
+    </div>
   </div>
 </div>
 
@@ -1985,6 +2032,121 @@
     }
   });
 
+  // ---------- PDF/画像を読み込む(⋯メニュー・ドラッグ&ドロップ) ----------
+  // PDF はページを選ぶ画面を出して1ページ1枚の画像として追加。画像はファイル名の順にそのまま追加。画質は撮影と同じ基準(長辺1920px・JPEG)
+  // PDF.js は PDF を読むときにだけ読み込む(版は固定)。テストでは window.__SCM_PDFJS_BASE__ で読み込み先を差し替える
+  const PDFJS_BASE = window.__SCM_PDFJS_BASE__ || "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+  let pdfjsLib = null;
+  async function loadPdfJs(){
+    if(pdfjsLib) return pdfjsLib;
+    const m = await import(PDFJS_BASE + "pdf.min.mjs");
+    m.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.mjs";
+    pdfjsLib = m;
+    return m;
+  }
+  const isPdfFile = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  async function renderPdfPage(pdf, n, longEdge){
+    const page = await pdf.getPage(n);
+    const v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: longEdge / Math.max(v1.width, v1.height) });
+    const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    page.cleanup();
+    return c;
+  }
+  // ページを選ぶ画面。選んだページ番号の配列(キャンセルは null)を返す
+  function pickPdfPages(pdf, name){
+    return new Promise((resolve) => {
+      const picker = $("pdfPicker"), grid = $("pdfGrid"), n = pdf.numPages, sel = new Set();
+      let last = null, closed = false;
+      $("pdfName").textContent = name; $("pdfInfo").textContent = `全${n}ページ`;
+      grid.innerHTML = "";
+      const upd = () => {
+        grid.querySelectorAll(".pdfThumb").forEach((t) => t.classList.toggle("on", sel.has(+t.dataset.page)));
+        $("pdfSelCount").textContent = sel.size ? `${sel.size}ページを選択中` : "ページを選んでください";
+        $("pdfAdd").disabled = !sel.size; $("pdfAdd").textContent = sel.size ? `${sel.size}ページを追加` : "追加";
+      };
+      for(let i = 1; i <= n; i++){
+        const t = document.createElement("div"); t.className = "pdfThumb"; t.dataset.page = i;
+        t.innerHTML = `<div class="pdfNo">p.${i}</div>`;
+        t.addEventListener("click", (e) => {
+          if(e.shiftKey && last != null){ const [a, b] = [Math.min(last, i), Math.max(last, i)]; for(let k = a; k <= b; k++) sel.add(k); }
+          else{ sel.has(i) ? sel.delete(i) : sel.add(i); last = i; }
+          upd();
+        });
+        grid.appendChild(t);
+      }
+      upd(); picker.hidden = false;
+      (async () => { // 縮小画像は順に描く(ページ数が多くても先に操作できる)
+        for(let i = 1; i <= n && !closed; i++){
+          try{ const c = await renderPdfPage(pdf, i, 260); const t = grid.querySelector(`.pdfThumb[data-page="${i}"]`); if(t) t.insertBefore(c, t.firstChild); }catch(err){ console.warn("縮小画像を描けませんでした", i, err); }
+        }
+      })();
+      const finish = (v) => { closed = true; picker.hidden = true; document.removeEventListener("keydown", onKey, true); $("pdfAll").onclick = $("pdfNone").onclick = $("pdfCancel").onclick = $("pdfAdd").onclick = null; resolve(v); };
+      const onKey = (e) => { // 選択画面が開いている間は、撮影(Space)などのキーを止める
+        e.stopImmediatePropagation();
+        if(e.key === "Escape"){ e.preventDefault(); finish(null); }
+        else if(e.key === "Enter" && sel.size){ e.preventDefault(); finish([...sel].sort((a, b) => a - b)); }
+        else if((e.ctrlKey || e.metaKey) && (e.key || "").toLowerCase() === "a"){ e.preventDefault(); for(let k = 1; k <= n; k++) sel.add(k); upd(); }
+      };
+      document.addEventListener("keydown", onKey, true);
+      $("pdfAll").onclick = () => { for(let k = 1; k <= n; k++) sel.add(k); upd(); };
+      $("pdfNone").onclick = () => { sel.clear(); upd(); };
+      $("pdfCancel").onclick = () => finish(null);
+      $("pdfAdd").onclick = () => { if(sel.size) finish([...sel].sort((a, b) => a - b)); };
+    });
+  }
+  async function importMediaFiles(fileList, anchor){
+    const files = [...fileList].filter((f) => isPdfFile(f) || (f.type || "").startsWith("image/"))
+      .sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+    if(!files.length){ alertAsync("PDF または画像ファイルを選んでください。"); return; }
+    let added = 0;
+    const add = async (dataURL) => { const rec = await addCaptureRecord(dataURL, anchor); anchor = itemById(rec.id); added++; };
+    for(const f of files){
+      if(!isPdfFile(f)){
+        try{ await add(canvasToOptimizedDataURL(await loadImageCanvas(await blobToDataURL(f)))); }
+        catch(err){ console.error(err); alertAsync(`画像を読み込めませんでした: ${f.name}`); }
+        continue;
+      }
+      let lib;
+      try{ lib = await loadPdfJs(); }
+      catch(err){ console.error(err); alertAsync("PDF を表示する部品(PDF.js)を読み込めませんでした。インターネットにつながっているか確認してください。"); return; }
+      let pdf;
+      try{
+        const task = lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false });
+        task.onPassword = (update, reason) => { const pw = prompt(reason === 2 ? `パスワードが違います。もう一度入力してください(${f.name})` : `パスワードを入力してください(${f.name})`); if(pw == null) task.destroy(); else update(pw); };
+        pdf = await task.promise;
+      }catch(err){ console.error(err); if(!/destroy/i.test(String(err && err.message))) alertAsync(`PDF を開けませんでした: ${f.name}`); continue; }
+      const pages = await pickPdfPages(pdf, f.name);
+      if(pages){
+        showToast(`📄 ${pages.length}ページを読み込んでいます…`);
+        for(const n of pages){ await add(canvasToOptimizedDataURL(await renderPdfPage(pdf, n, 1920))); }
+      }
+      pdf.destroy();
+    }
+    if(added) showToast(`📄 ${added}枚を追加しました`);
+  }
+  let mediaInsertAnchor = null;
+  $("btnMore").addEventListener("pointerdown", () => { mediaInsertAnchor = getFocusedItem(); });
+  $("btnImportMedia").addEventListener("click", () => $("mediaFileInput").click());
+  $("mediaFileInput").addEventListener("change", async (e) => {
+    const files = [...e.target.files]; e.target.value = "";
+    if(files.length) await importMediaFiles(files, mediaInsertAnchor);
+  });
+  // ドラッグ&ドロップ(記録タブ。行の上で離すとその行の直後、それ以外は撮影と同じ位置)。一覧の並び替えのドラッグとは、ファイルを含むかで区別
+  const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+  let dropDepth = 0;
+  document.addEventListener("dragenter", (e) => { if(!hasFiles(e)) return; dropDepth++; if(currentTab === "record" && imgEditor.hidden) $("page-record").classList.add("dropping"); });
+  document.addEventListener("dragleave", (e) => { if(!hasFiles(e)) return; if(--dropDepth <= 0){ dropDepth = 0; $("page-record").classList.remove("dropping"); } });
+  document.addEventListener("dragover", (e) => { if(hasFiles(e)){ e.preventDefault(); e.dataTransfer.dropEffect = currentTab === "record" ? "copy" : "none"; } });
+  document.addEventListener("drop", async (e) => {
+    if(!hasFiles(e)) return;
+    e.preventDefault(); dropDepth = 0; $("page-record").classList.remove("dropping"); // ファイルを開いてページが移動しないように
+    if(currentTab !== "record" || !imgEditor.hidden) return;
+    const row = e.target.closest && e.target.closest("#captureList > .item");
+    await importMediaFiles(e.dataTransfer.files, row || null);
+  });
+
   // ---------- 一覧描画 ----------
   function fmtTime(ts){
     const d = new Date(ts);
@@ -2574,6 +2736,7 @@
     const anyMemos = sections.some((sec) => sec.memos);
     const countCell = (icon, n) => `<span class="tocNum"${n ? "" : " style=\"visibility:hidden\""}>${icon}<b>${n || 0}</b></span>`;
     $("recordLayout").classList.toggle("no-toc", sections.length === 0);
+    $("tocLines").innerHTML = sections.map((sec) => { const id = sec.head.dataset.id; return `<i data-id="${id}" class="${Number(id) === currentSectionId ? "active" : ""}" title="${escapeHtml(headingLabel(sec.head))}"></i>`; }).join("");
     tocList.innerHTML = sections.length
       ? sections.map((sec) => {
           const id = sec.head.dataset.id;
@@ -2620,18 +2783,23 @@
   });
   // 目次で見出しを並び替え(セクションの中身ごと)。ドラッグ中は目次を描き直さず、離したときに一覧を動かす
   let tocDragId = null;
+  const tocDropTip = $("tocDropTip");
   function tocDropTarget(e){
     const a = e.target.closest && e.target.closest("#tocList a[data-id]");
     if(!a || a.dataset.id === tocDragId) return null;
-    const r = a.getBoundingClientRect();
-    return { a, after: e.clientY > r.top + r.height / 2 };
+    const r = a.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+    // すぐ上/下へ動かしても順番が変わらない位置は移動先にしない
+    const ids = [...tocList.querySelectorAll("a[data-id]")].map((x) => x.dataset.id), from = ids.indexOf(tocDragId), to = ids.indexOf(a.dataset.id);
+    if((after && to === from - 1) || (!after && to === from + 1)) return null;
+    return { a, after, r };
   }
-  function clearTocDropMarks(){ tocList.querySelectorAll(".drop-before, .drop-after").forEach((a) => a.classList.remove("drop-before", "drop-after")); }
+  function clearTocDropMarks(){ tocList.querySelectorAll(".drop-before, .drop-after").forEach((a) => a.classList.remove("drop-before", "drop-after")); tocDropTip.style.display = "none"; }
+  const tocLabelOf = (id) => { const a = tocList.querySelector(`a[data-id="${id}"] .tocLabel`); return a ? a.textContent : ""; };
   tocList.addEventListener("dragstart", (e) => {
     const a = e.target.closest("a[data-id]");
     if(!a) return;
     tocDragId = a.dataset.id;
-    a.classList.add("toc-dragging");
+    a.classList.add("toc-dragging"); $("tocRail").classList.add("dragging");
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", "");
   });
@@ -2639,24 +2807,34 @@
     if(!tocDragId) return;
     e.preventDefault();
     clearTocDropMarks();
+    const panel = $("tocPanel"), pr = panel.getBoundingClientRect(); // 端に近づいたら目次をスクロール(見出しが多いとき)
+    if(e.clientY < pr.top + 30) panel.scrollTop -= 8; else if(e.clientY > pr.bottom - 30) panel.scrollTop += 8;
     const t = tocDropTarget(e);
-    if(t) t.a.classList.add(t.after ? "drop-after" : "drop-before");
+    if(!t) return;
+    t.a.classList.add(t.after ? "drop-after" : "drop-before");
+    tocDropTip.textContent = `「${tocLabelOf(tocDragId)}」を「${tocLabelOf(t.a.dataset.id)}」の${t.after ? "後ろ" : "前"}へ`;
+    tocDropTip.style.display = "block";
+    tocDropTip.style.left = Math.max(8, pr.left - tocDropTip.offsetWidth - 10) + "px";
+    tocDropTip.style.top = ((t.after ? t.r.bottom : t.r.top) - 12) + "px";
   });
   tocList.addEventListener("dragleave", (e) => { if(!tocList.contains(e.relatedTarget)) clearTocDropMarks(); });
   tocList.addEventListener("drop", async (e) => {
     if(!tocDragId) return;
     e.preventDefault();
     const t = tocDropTarget(e), head = headingDivById(Number(tocDragId));
-    tocDragId = null;
+    tocDragId = null; clearTocDropMarks(); $("tocRail").classList.remove("dragging");
     if(!t || !head) return refreshSections();
     const target = headingDivById(Number(t.a.dataset.id)), group = sectionGroup(head);
     if(!target || group.includes(target)) return refreshSections();
     const ref = t.after ? nextOutside(sectionGroup(target).pop(), group) : target;
     group.forEach((d) => captureList.insertBefore(d, ref));
     refreshSections();
+    const na = tocList.querySelector(`a[data-id="${head.dataset.id}"]`); // 動かした項目を一瞬強調
+    if(na && na.animate) na.animate([{ background: "color-mix(in srgb, var(--accent) 35%, transparent)" }, { background: "transparent" }], { duration: 900 });
     await persistOrderFromDom("見出しの並べ替え");
   });
   tocList.addEventListener("dragend", () => {
+    $("tocRail").classList.remove("dragging");
     if(!tocDragId) return;
     tocDragId = null;
     tocList.querySelectorAll(".toc-dragging").forEach((a) => a.classList.remove("toc-dragging"));
@@ -2673,6 +2851,15 @@
     if(na) na.focus();
     await persistOrderFromDom("見出しの並べ替え");
   });
+  // 目次: 右端の線(クリックでその見出しへ)と、📌で開いたまま固定(状態はブラウザに保存)
+  const TOC_PIN_KEY = "smart-capture-memo-toc-pinned";
+  function setTocPinned(on){
+    $("tocRail").classList.toggle("pinned", on); document.body.classList.toggle("toc-pinned", on);
+    $("btnTocPin").title = on ? "固定を外す(マウスを乗せたときだけ開く)" : "開いたまま固定する";
+    try{ on ? localStorage.setItem(TOC_PIN_KEY, "1") : localStorage.removeItem(TOC_PIN_KEY); }catch(e){}
+  }
+  try{ setTocPinned(localStorage.getItem(TOC_PIN_KEY) === "1"); }catch(e){}
+  $("btnTocPin").addEventListener("click", () => setTocPinned(!$("tocRail").classList.contains("pinned")));
   $("btnSectionPrev").addEventListener("click", () => moveSection(-1, true));
   $("btnSectionNext").addEventListener("click", () => moveSection(1, true));
   $("btnFoldAll").addEventListener("click", () => setAllSectionsCollapsed(true));
@@ -2689,15 +2876,15 @@
   });
 
   // ---------- 幅の調整(目次の幅・画像の幅)。表示の好みなのでブラウザに保存し、全削除しても残す ----------
-  const TOC_W_KEY = "smart-capture-memo-toc-w", THUMB_W_KEY = "smart-capture-memo-thumb-w";
-  const TOC_W_DEFAULT = 220, THUMB_W_DEFAULT = 160;
+  const THUMB_W_KEY = "smart-capture-memo-thumb-w";
+  const THUMB_W_DEFAULT = window.innerWidth >= 1500 ? 240 : 160; // 広い画面では画像を少し大きく(ドラッグで変えた幅があればそちら)
   function applyStoredWidth(key, cssVar){
     try{
       const v = Number(localStorage.getItem(key));
       if(v) document.documentElement.style.setProperty(cssVar, v + "px");
     }catch(e){}
   }
-  applyStoredWidth(TOC_W_KEY, "--toc-w");
+  document.documentElement.style.setProperty("--thumb-w", THUMB_W_DEFAULT + "px");
   applyStoredWidth(THUMB_W_KEY, "--thumb-w");
   // ドラッグで幅を変える共通処理。つかんだ時点の幅にマウスの移動量を足した幅を clamp() で範囲内に収め、
   // CSS変数に反映する(つかんだ瞬間に幅が跳ねないよう、位置ではなく移動量で計算)。離したときに保存する
@@ -2731,10 +2918,6 @@
       try{ localStorage.removeItem(key); }catch(err){}
     });
   }
-  // 目次の幅: 160px〜480px
-  const tocAsideEl = $("tocAside");
-  makeWidthDragger($("tocSplitter"), () => tocAsideEl.getBoundingClientRect().width,
-    (w) => Math.max(160, Math.min(480, w)), "--toc-w", TOC_W_KEY, TOC_W_DEFAULT);
   // 画像の幅: 120px〜行の幅の50%(どの行で動かしても全キャプチャ共通)
   function attachThumbSplitter(div){
     const handle = div.querySelector(".thumbSplit");
@@ -5597,7 +5780,7 @@
   });
 
   // ---------- バージョン履歴(さりげなく表記をクリックすると見られる簡易ログ) ----------
-  const APP_VERSION = "v06_2026-12-02.5"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
+  const APP_VERSION = "v06_2026-12-02.8"; // ← バージョンはここだけ変更(画面表示・更新履歴の先頭はこの定数から反映)
   const VERSION_HISTORY = [
     ["v01","Screen Capture Memo(旧ツール v01〜v104)。画面共有→範囲固定→キャプチャ→メモ→HTML書き出し・書き出し履歴まで"], // 説明は文字列、または箇条書きにする場合は文字列の配列
     ["v02_2026-11-18",["SmartCaptureMemoとして新規作成(Screen Capture Memo v104がベース、保存データは別)","上部タブ(範囲/記録/履歴)+⚙設定へ再編","見出しのセクション化(現在の見出しへ追加・目次・折りたたみ・Enterで連続登録)","履歴の期間フィルタ・検索・ファイルを開く/読み込む","保存先フォルダを毎回の選択ダイアログから許可確認方式へ"]],
@@ -5667,7 +5850,10 @@
     ["v06_2026-12-02.2","履歴: 削除した履歴が、他の端末から書き戻されて復活する不具合を修正(削除した記録を保存先フォルダに残し、同期で除外)"],
     ["v06_2026-12-02.3","メモ: 改行をまたぐ装飾(マーカー・太字・取り消し線・下線・文字色)が表示されなかったのを修正(行ごとに効くように。書き出しHTMLも)"],
     ["v06_2026-12-02.4","メモの装飾にショートカット: Ctrl+B 太字・Ctrl+U 下線・Ctrl+Shift+X 取り消し線・Ctrl+Shift+H マーカー・Ctrl+K リンク・Alt+1/2/3 赤/青/緑・Alt+0 標準色・Ctrl+\\ クリア"],
-    ["v06_2026-12-02.5","メモの装飾ボタンの説明も、画像の編集と同じく次の行に「⌨ ショートカット: Ctrl+B」の形で表示"]
+    ["v06_2026-12-02.5","メモの装飾ボタンの説明も、画像の編集と同じく次の行に「⌨ ショートカット: Ctrl+B」の形で表示"],
+    ["v06_2026-12-02.6",["⋯ →「📄 PDF/画像を読み込む」: PDF はページを選んで1ページ1枚、画像はファイル名の順に、撮影と同じように一覧へ追加","一覧へのドラッグ&ドロップでも追加(行の上で離すとその行の直後)。PDF の表示部品(PDF.js)は PDF を読むときにだけ読み込む"]],
+    ["v06_2026-12-02.7","目次をたたむ/開く(目次の右上の «。たたむと細い帯になり、押すと開く。状態は保存)"],
+    ["v06_2026-12-02.8",["目次を右端へ(Notion 風): 見出しの数だけ短い線、マウスを乗せると目次が開く、📌で開いたまま固定。左の目次列と「«」でたたむ機能は廃止","目次の並び替えで移動先を青い線と●・「『A』を『B』の前へ」で表示","一覧の最大幅を 1180px→1400px、広い画面では画像の標準の幅を 240px に"]]
   ];
 
   const verLabel = $("verLabel");
