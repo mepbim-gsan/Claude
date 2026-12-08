@@ -1253,7 +1253,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v10_2026-12-09.3';
+const APP_VERSION = 'v10_2026-12-09.4';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -2192,10 +2192,25 @@ function renderHeatmap(y, m, data) {
   }
 }
 
+// Chart.jsが読み込めていない場合（htmlpreview等）は別CDNから読み直し、読めたら描き直す。グラフ以外の描画は止めない
+let chartLoading=false;
+function ensureChart(onReady){
+  if(typeof Chart!=='undefined')return true;
+  if(!chartLoading){
+    chartLoading=true;
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+    s.onload=()=>{chartLoading=false;onReady();};
+    s.onerror=()=>{chartLoading=false;};
+    document.head.appendChild(s);
+  }
+  return false;
+}
 function renderMonthChart(y,m,data,bizDays,_unused,legalLimit){
   const container=document.getElementById('chart-container');
   if(container.offsetParent===null){chartPending=true;return;}
   chartPending=false;
+  if(!ensureChart(()=>renderMonthTab()))return;
   const dim=new Date(y,m,0).getDate(),today=toDateStr(new Date());
   const monthEnd=`${y}-${String(m).padStart(2,'0')}-${String(dim).padStart(2,'0')}`;
   const isPast = monthEnd < today.slice(0,7)+'-01' ? false : monthEnd < today; // 過去月判定
@@ -3826,6 +3841,7 @@ function shadeColor(hex,t){
 }
 function _renderAnnualPie(){
   if(!_annualChartData)return;
+  if(!ensureChart(()=>renderAnnualTab()))return;
   const {months,colorMap,monthLabels}=_annualChartData;
   const titleEl=document.getElementById('annual-pie-title');
   const scopeLabel=annualSelectedMonth!==null?monthLabels[annualSelectedMonth]:'年間合計';
@@ -3914,6 +3930,7 @@ function _renderAnnualPie(){
 }
 
 function renderAnnualJobCharts(){
+  if(!ensureChart(()=>renderAnnualTab()))return;
   const isDark=document.documentElement.getAttribute('data-theme')==='dark';
   const textColor=isDark?'rgba(255,255,255,.7)':'rgba(0,0,0,.6)';
   const gridColor=isDark?'rgba(255,255,255,.08)':'rgba(0,0,0,.08)';
