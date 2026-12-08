@@ -721,9 +721,8 @@ label:first-child{margin-top:0;}
         <div class="leave-chip" data-leave="hourly">時間休</div>
       </div>
       <div id="hourly-leave-input" style="display:none;margin-top:10px;">
-        <label>時間休（開始〜終了）</label>
-        <div id="hourly-list"></div>
-        <button type="button" id="add-hourly-btn" style="width:100%;margin-top:8px;background:transparent;border:1px dashed var(--border);color:var(--text2);border-radius:8px;padding:8px;cursor:pointer;font-size:13px;">＋ 時間休</button>
+        <label>時間休</label>
+        <div id="hourly-picker"></div>
         <div id="hourly-legacy" style="display:none;font-size:11px;color:var(--text3);margin-top:6px;"></div>
         <input type="hidden" id="hourly-hours" value="0">
       </div>
@@ -1254,7 +1253,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v10_2026-12-09';
+const APP_VERSION = 'v10_2026-12-09.2';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -1263,7 +1262,7 @@ const DEFAULT_WORK_OUT  = '1730';
 const DEFAULT_WORK_LABEL = '08:30〜17:30（デフォルト）';
 let monthData={}, settings={stdHours:8,coreStart:'1000',coreEnd:'1500',presets:[{name:'通常',timeIn:'0900',timeOut:'1800'},{name:'早出',timeIn:'0800',timeOut:'1700'}],breakPresets:[{start:'1200',end:'1300'}],holidays:[],workItems:[{id:'w001',name:'共通作業',jobNo:'COMMON',color:'#4f8ef7'},{id:'w002',name:'社内対応',jobNo:'INTERNAL',color:'#3ecf8e'}]};
 let currentMonth=new Date(), currentYear=new Date().getFullYear();
-let selectedLeave='normal', breakRows=[], dayModalDate=null, currentChart=null, modalBreakRows=[], modalHourlyRows=[], modalHourlyLegacy=0;
+let selectedLeave='normal', breakRows=[], dayModalDate=null, currentChart=null, modalBreakRows=[], modalHourlyState={sel:new Set(),extra:[]}, modalHourlyLegacy=0;
 
 const DEFAULT_HOLIDAYS=[
   {date:'2024-01-01',name:'元日'},{date:'2024-01-08',name:'成人の日'},{date:'2024-02-11',name:'建国記念の日'},{date:'2024-02-12',name:'建国記念の日 振替'},{date:'2024-02-23',name:'天皇誕生日'},{date:'2024-03-20',name:'春分の日'},{date:'2024-04-29',name:'昭和の日'},{date:'2024-05-03',name:'憲法記念日'},{date:'2024-05-04',name:'みどりの日'},{date:'2024-05-05',name:'こどもの日'},{date:'2024-05-06',name:'こどもの日 振替'},{date:'2024-07-15',name:'海の日'},{date:'2024-08-11',name:'山の日'},{date:'2024-08-12',name:'山の日 振替'},{date:'2024-09-16',name:'敬老の日'},{date:'2024-09-22',name:'秋分の日'},{date:'2024-09-23',name:'秋分の日 振替'},{date:'2024-10-14',name:'スポーツの日'},{date:'2024-11-03',name:'文化の日'},{date:'2024-11-04',name:'文化の日 振替'},{date:'2024-11-23',name:'勤労感謝の日'},
@@ -1524,16 +1523,14 @@ function loadDateToPunch(ds){
 }
 
 function loadHourlyToPunch(d){
-  hourlyRows=[];document.getElementById('hourly-list').innerHTML='';
   const ranges=(d&&Array.isArray(d.hourlyRanges))?d.hourlyRanges:[];
-  for(const r of ranges)addHourlyRow(r.start,r.end);
+  hourlyState=splitHourlyRanges(ranges,d?.breaks);
   // 旧形式（時間数のみ）の時間休は時間数を保持して表示
   const legacy=(d&&d.leave==='hourly'&&!ranges.length&&parseFloat(d.hourlyHours))||0;
   document.getElementById('hourly-hours').value=legacy;
   const lg=document.getElementById('hourly-legacy');
   lg.style.display=legacy?'block':'none';
-  lg.textContent=legacy?`旧形式の記録：${legacy}時間（開始〜終了を入力すると置き換わります）`:'';
-  if(!ranges.length)addHourlyRow('','');
+  lg.textContent=legacy?`旧形式の記録：${legacy}時間（時間を選ぶと置き換わります）`:'';
 }
 function loadDayToPunch(ds){
   breakRows=[];
@@ -1580,35 +1577,66 @@ function isBreakValid(b,inVal,outVal){
   let bEnd=be;if(bEnd<=bStart)bEnd+=24*60;
   return bStart>=inM&&bEnd<=wEnd;
 }
-let hourlyRows=[];
-function addHourlyRow(start='',end=''){
-  const idx=hourlyRows.length;hourlyRows.push({start,end});
-  const div=document.createElement('div');div.className='break-row hourly-row';div.dataset.hidx=idx;
-  const i1=document.createElement('input');i1.type='text';i1.placeholder='開始 1000';i1.value=start;i1.maxLength=6;
-  i1.addEventListener('input',e=>{hourlyRows[idx].start=e.target.value;updateDaySummary();});
-  const sep=document.createElement('span');sep.textContent='〜';sep.style.cssText='color:var(--text2);flex-shrink:0';
-  const i2=document.createElement('input');i2.type='text';i2.placeholder='終了 1200';i2.value=end;i2.maxLength=6;
-  i2.addEventListener('input',e=>{hourlyRows[idx].end=e.target.value;updateDaySummary();});
-  const errBadge=document.createElement('span');errBadge.className='break-err-badge';
-  errBadge.textContent='⚠';errBadge.title='勤務時間外の時間休（計算から除外）';
-  errBadge.style.cssText='display:none;color:var(--danger);font-size:14px;flex-shrink:0;cursor:default;';
-  const btn=document.createElement('button');btn.className='btn btn-ghost btn-sm';btn.textContent='✕';
-  btn.addEventListener('click',()=>{hourlyRows[idx]=null;div.remove();updateDaySummary();});
-  div.append(i1,sep,i2,errBadge,btn);
-  document.getElementById('hourly-list').appendChild(div);
-}
-// 打刻タブの時間休行のうち、開始・終了とも入力済みで勤務時間内のもの（範囲外は赤表示）
-function collectHourlyRanges(inVal,outVal){
-  const res=[];
-  hourlyRows.forEach((r,i)=>{
-    if(!r)return;
-    const row=document.querySelector(`.hourly-row[data-hidx="${i}"]`);
-    const valid=!(r.start&&r.end)||isBreakValid(r,inVal,outVal);
-    if(row){row.querySelectorAll('input').forEach(x=>x.style.borderColor=valid?'':'var(--danger)');const bd=row.querySelector('.break-err-badge');if(bd)bd.style.display=valid?'none':'inline';}
-    if(r.start&&r.end&&valid)res.push({start:r.start,end:r.end});
-  });
+// 時間休ピッカー：コアタイム内の1時間単位ボタン（休憩と重なる時間は出さない）
+let hourlyState={sel:new Set(),extra:[]};
+function hhmm(m){return String(Math.floor(m/60)).padStart(2,'0')+String(m%60).padStart(2,'0');}
+function getHourlySlots(breaks){
+  const cs=parseTime(settings.coreStart||'1000'),ce=parseTime(settings.coreEnd||'1500');
+  const res=[];if(cs===null||ce===null)return res;
+  for(let t=cs;t+60<=ce;t+=60){
+    const hit=(breaks||[]).some(b=>{const bs=parseTime(b&&b.start),be=parseTime(b&&b.end);return bs!==null&&be!==null&&Math.min(t+60,be)-Math.max(t,bs)>0;});
+    if(!hit)res.push(t);
+  }
   return res;
 }
+// 保存済みの範囲を、1時間ボタンの選択と、ボタンに分解できない範囲（コアタイム外等の記録）に分ける
+function splitHourlyRanges(ranges,breaks){
+  const slots=getHourlySlots(breaks),sel=new Set(),extra=[];
+  for(const r of ranges||[]){
+    const a=parseTime(r.start),b=parseTime(r.end);
+    if(a===null||b===null)continue;
+    const cover=[];for(let t=a;t<b;t+=60)cover.push(t);
+    if(b>a&&(b-a)%60===0&&cover.every(t=>slots.includes(t)))cover.forEach(t=>sel.add(t));
+    else extra.push({start:r.start,end:r.end});
+  }
+  return {sel,extra};
+}
+// 選択中のボタン（勤務時間内・休憩と重ならないもの）を連続範囲にまとめ、その他の記録と合わせて返す
+function hourlyRangesFromState(state,breaks,inVal,outVal){
+  const ok=getHourlySlots(breaks).filter(t=>isBreakValid({start:hhmm(t),end:hhmm(t+60)},inVal,outVal));
+  const ts=[...state.sel].filter(t=>ok.includes(t)).sort((x,y)=>x-y);
+  const out=[];for(const t of ts){const last=out[out.length-1];if(last&&last.e===t)last.e=t+60;else out.push({s:t,e:t+60});}
+  return out.map(r=>({start:hhmm(r.s),end:hhmm(r.e)})).concat(state.extra);
+}
+function renderHourlyPicker(el,state,breaks,inVal,outVal,onChange){
+  if(!el)return;
+  const cs=parseTime(settings.coreStart||'1000'),ce=parseTime(settings.coreEnd||'1500');
+  const slots=getHourlySlots(breaks);
+  const lbl=t=>(t%60?formatTime(t):String(t/60))+'-'+((t+60)%60?formatTime(t+60):String((t+60)/60));
+  el.innerHTML=`<div style="font-size:11px;color:var(--text3);margin-bottom:6px;">コアタイム ${cs!==null?formatTime(cs):'--'}〜${ce!==null?formatTime(ce):'--'}・1時間単位</div>`;
+  const row=document.createElement('div');row.className='leave-type-row';
+  slots.forEach(t=>{
+    const ch=document.createElement('div');
+    const usable=isBreakValid({start:hhmm(t),end:hhmm(t+60)},inVal,outVal);
+    ch.className='leave-chip'+(state.sel.has(t)&&usable?' selected':'');ch.textContent=lbl(t);
+    if(!usable){ch.style.opacity='.35';ch.style.cursor='default';ch.title='勤務時間外';}
+    else ch.addEventListener('click',()=>{state.sel.has(t)?state.sel.delete(t):state.sel.add(t);onChange();});
+    row.appendChild(ch);
+  });
+  if(!slots.length)row.innerHTML='<span style="font-size:12px;color:var(--text3);">選べる時間がありません（設定のコアタイムを確認してください）</span>';
+  el.appendChild(row);
+  state.extra.forEach((r,i)=>{
+    const d=document.createElement('div');d.style.cssText='display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--text2);';
+    d.innerHTML=`<span style="flex:1;">コアタイム外の記録：${formatTime(parseTime(r.start))}〜${formatTime(parseTime(r.end))}</span>`;
+    const x=document.createElement('button');x.className='btn btn-ghost btn-sm';x.textContent='✕';x.addEventListener('click',()=>{state.extra.splice(i,1);onChange();});
+    d.appendChild(x);el.appendChild(d);
+  });
+  const mins=calcHourlyLeaveMinutes({leave:'hourly',hourlyRanges:hourlyRangesFromState(state,breaks,inVal,outVal)});
+  const tot=document.createElement('div');tot.style.cssText='font-size:12px;color:var(--text2);margin-top:6px;';
+  tot.textContent=`選択中：${Math.round(mins/60*100)/100}時間`;el.appendChild(tot);
+}
+function punchValidBreaks(){return breakRows.filter(b=>b&&b.start&&b.end);}
+function collectHourlyRanges(inVal,outVal){return hourlyRangesFromState(hourlyState,punchValidBreaks(),inVal,outVal);}
 function addBreakRow(start='',end='',stamped=false){
   const idx=breakRows.length;breakRows.push({start,end,stamped});
   const div=document.createElement('div');div.className='break-row';div.dataset.idx=idx;
@@ -1662,6 +1690,7 @@ function updateDaySummary(live=false){
     if(valid) validBreaks.push(b);
   });
 
+  renderHourlyPicker(document.getElementById('hourly-picker'),hourlyState,punchValidBreaks(),inVal,outVal,()=>updateDaySummary());
   const o={timeIn:inVal,timeOut:outVal,leave:selectedLeave,...hourlyLeaveFields(selectedLeave,collectHourlyRanges(inVal,outVal),parseFloat(document.getElementById('hourly-hours').value)||0),breaks:validBreaks};
   const wM=calcWorkMinutes(o);
   const bM=validBreaks.reduce((s,b)=>{const bs=parseTime(b.start),be=parseTime(b.end);if(bs!==null&&be!==null){let bd=be-bs;if(bd<0)bd+=1440;return s+bd;}return s;},0);
@@ -2585,19 +2614,17 @@ function openDayModal(ds){
     ab.style.cssText='width:100%;margin-top:8px;background:transparent;border:1px dashed var(--border);color:var(--text2);border-radius:8px;padding:8px;cursor:pointer;font-size:13px;';
     ab.textContent='＋ 休憩';ab.addEventListener('click',()=>addModalBreakRow());form.appendChild(ab);
 
-    // 時間休（時間休選択時のみ表示、開始〜終了・複数可）
-    modalHourlyRows=[];
+    // 時間休（時間休選択時のみ表示、コアタイム内の1時間単位）
     const ranges=Array.isArray(src?.hourlyRanges)?src.hourlyRanges:[];
+    modalHourlyState=splitHourlyRanges(ranges,src?.breaks);
     modalHourlyLegacy=(src?.leave==='hourly'&&!ranges.length&&parseFloat(src?.hourlyHours))||0;
     const hw=document.createElement('div');hw.id='modal-hourly-wrap';hw.style.display=(src?.leave==='hourly')?'block':'none';
     hw.innerHTML=`<div style="font-size:11px;color:var(--text2);letter-spacing:.08em;margin-top:12px;margin-bottom:2px;font-weight:600;">時間休</div><div id="modal-hourly-container"></div>`
-      +(modalHourlyLegacy?`<div style="font-size:11px;color:var(--text3);margin-top:6px;">旧形式の記録：${modalHourlyLegacy}時間（開始〜終了を入力すると置き換わります）</div>`:'');
+      +(modalHourlyLegacy?`<div style="font-size:11px;color:var(--text3);margin-top:6px;">旧形式の記録：${modalHourlyLegacy}時間（時間を選ぶと置き換わります）</div>`:'');
     form.appendChild(hw);
-    for(const r of ranges)addModalHourlyRow(r.start,r.end);
-    if(!ranges.length)addModalHourlyRow();
-    const ah=document.createElement('button');
-    ah.style.cssText='width:100%;margin-top:8px;background:transparent;border:1px dashed var(--border);color:var(--text2);border-radius:8px;padding:8px;cursor:pointer;font-size:13px;';
-    ah.textContent='＋ 時間休';ah.addEventListener('click',()=>addModalHourlyRow());hw.appendChild(ah);
+    renderModalHourlyPicker();
+    // 出退勤の変更で勤務時間外のボタンを更新
+    ['modal-in','modal-out'].forEach(id=>document.getElementById(id)?.addEventListener('input',renderModalHourlyPicker));
 
     // 削除ボタン表示切替
     const delBtn=document.getElementById('btn-modal-delete');
@@ -2619,15 +2646,9 @@ function openDayModal(ds){
   buildForm('actual');
   openModal('day-modal');
 }
-function addModalHourlyRow(s='',e=''){
-  const idx=modalHourlyRows.length;modalHourlyRows.push({start:s,end:e});
-  const div=document.createElement('div');div.style.cssText='display:flex;align-items:center;gap:8px;margin-top:8px;';
-  const mk=(v,ph,key)=>{const i=document.createElement('input');i.type='text';i.placeholder=ph;i.value=v;i.maxLength=6;i.style.cssText='flex:1;text-align:center;font-size:16px;font-weight:600;';i.addEventListener('input',ev=>{if(modalHourlyRows[idx])modalHourlyRows[idx][key]=ev.target.value;});return i;};
-  const sep=document.createElement('span');sep.textContent='〜';sep.style.cssText='color:var(--text2);flex-shrink:0;font-size:14px;';
-  const del=document.createElement('button');del.className='btn btn-ghost btn-sm';del.textContent='✕';del.style.flexShrink='0';
-  del.addEventListener('click',()=>{modalHourlyRows[idx]=null;div.remove();});
-  div.append(mk(s,'1000','start'),sep,mk(e,'1200','end'),del);
-  document.getElementById('modal-hourly-container').appendChild(div);
+function modalValidBreaks(){return modalBreakRows.filter(b=>b&&b.start&&b.end);}
+function renderModalHourlyPicker(){
+  renderHourlyPicker(document.getElementById('modal-hourly-container'),modalHourlyState,modalValidBreaks(),document.getElementById('modal-in')?.value||'',document.getElementById('modal-out')?.value||'',renderModalHourlyPicker);
 }
 function addModalBreakRow(s='',e=''){
   const idx=modalBreakRows.length;
@@ -2653,8 +2674,8 @@ function addModalBreakRow(s='',e=''){
     i1.style.borderColor=valid?'':'var(--danger)';
     i2.style.borderColor=valid?'':'var(--danger)';
   };
-  i1.addEventListener('input',ev=>{modalBreakRows[idx].start=ev.target.value;validateBreak();});
-  i2.addEventListener('input',ev=>{modalBreakRows[idx].end=ev.target.value;validateBreak();});
+  i1.addEventListener('input',ev=>{modalBreakRows[idx].start=ev.target.value;validateBreak();renderModalHourlyPicker();});
+  i2.addEventListener('input',ev=>{modalBreakRows[idx].end=ev.target.value;validateBreak();renderModalHourlyPicker();});
   // modal-inとmodal-outの変更時も再検証
   setTimeout(()=>{
     document.getElementById('modal-in')?.addEventListener('input',validateBreak);
@@ -2665,7 +2686,7 @@ function addModalBreakRow(s='',e=''){
   sep.textContent='〜';sep.style.cssText='color:var(--text2);flex-shrink:0;font-size:14px;';
   const delBtn=document.createElement('button');
   delBtn.className='btn btn-ghost btn-sm';delBtn.textContent='✕';delBtn.style.flexShrink='0';
-  delBtn.addEventListener('click',()=>{modalBreakRows[idx]=null;div.remove();});
+  delBtn.addEventListener('click',()=>{modalBreakRows[idx]=null;div.remove();renderModalHourlyPicker();});
   div.append(i1,sep,i2,errBadge,delBtn);
   document.getElementById('modal-break-container').appendChild(div);
 }
@@ -2675,7 +2696,7 @@ function saveDayModal(){
   const inT=document.getElementById('modal-in').value.trim();
   const outT=document.getElementById('modal-out').value.trim();
   const breaks=breaksForLeave(lv,modalBreakRows.filter(b=>b&&b.start&&b.end));
-  const hourly=hourlyLeaveFields(lv,modalHourlyRows.filter(r=>r&&r.start&&r.end&&isBreakValid(r,inT,outT)).map(r=>({start:r.start,end:r.end})),modalHourlyLegacy);
+  const hourly=hourlyLeaveFields(lv,hourlyRangesFromState(modalHourlyState,modalValidBreaks(),inT,outT),modalHourlyLegacy);
   const mode=document.querySelector('.modal-tab.active')?.textContent==='予定'?'sched':'actual';
   const isRemote=!!(document.getElementById('modal-remote')?.checked);
   if(mode==='actual'){
@@ -4142,7 +4163,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   document.getElementById('punch-in').addEventListener('input',()=>updateDaySummary());
   document.getElementById('punch-out').addEventListener('input',()=>updateDaySummary());
-  document.getElementById('add-hourly-btn').addEventListener('click',()=>addHourlyRow('',''));
   document.getElementById('add-break-btn').addEventListener('click',()=>addBreakRow('',''));
   document.getElementById('btn-save-punch').addEventListener('click',savePunchDay);
   document.getElementById('leave-chips').addEventListener('click',e=>{const c=e.target.closest('.leave-chip');if(c)selectLeave(c.dataset.leave);});
