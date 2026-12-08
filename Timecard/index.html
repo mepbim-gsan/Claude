@@ -1249,7 +1249,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-02.2';
+const APP_VERSION = 'v09_2026-12-09';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -1295,6 +1295,12 @@ function normalizeMonthDataKeys(){
         normalized[String(+k)]=v;
       }
       md[section]=normalized;
+    }
+    // 有給・代休の日に残っている休憩を除去（以前の保存分）
+    for(const section of['days','schedules']){
+      for(const o of Object.values(md[section]||{})){
+        if(o&&NO_BREAK_LEAVES.includes(o.leave)&&o.breaks&&o.breaks.length)o.breaks=[];
+      }
     }
   }
 }
@@ -1391,6 +1397,9 @@ function getSched(ds){const[y,m,d]=ds.split('-');return(monthData[getMonthKey(+y
 function setDay(ds,data){const[y,m,d]=ds.split('-');const key=getMonthKey(+y,+m);if(!monthData[key])monthData[key]={days:{},schedules:{}};monthData[key].days[String(+d)]=data;}
 function deleteDay(ds){const[y,m,d]=ds.split('-');const key=getMonthKey(+y,+m);if(monthData[key]?.days)delete monthData[key].days[String(+d)];}
 // 出退勤・休暇・休憩・テレワークいずれも入力がない実質空のレコードかどうか（実績削除と同じ扱いにするため）
+// 有給・代休（終日）は休憩を記録しない（デフォルトの昼休み1200-1300が残って保存されるのを防ぐ）
+const NO_BREAK_LEAVES=['paid','comp'];
+function breaksForLeave(lv,breaks){return NO_BREAK_LEAVES.includes(lv)?[]:breaks;}
 function isEmptyDayRecord(o){return(!o.leave||o.leave==='normal')&&!o.timeIn&&!o.timeOut&&!(o.breaks&&o.breaks.length)&&!o.remote;}
 function saveOrDeleteDay(ds,data){if(isEmptyDayRecord(data))deleteDay(ds);else setDay(ds,data);}
 function setSched(ds,data){const[y,m,d]=ds.split('-');const key=getMonthKey(+y,+m);if(!monthData[key])monthData[key]={days:{},schedules:{}};monthData[key].schedules[String(+d)]=data;}
@@ -1656,7 +1665,7 @@ function autoSavePunch(){
   // 開始のみの休憩も保存対象に含める（終了が空でも記録）
   const allBreaks=breakRows.filter(Boolean).filter(b=>b.start);
   const validBreaks=allBreaks.filter(b=>!b.end||isBreakValid(b,inVal,outVal));
-  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:validBreaks,remote:isRemote});
+  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:breaksForLeave(selectedLeave,validBreaks),remote:isRemote});
   saveStorage();
   // 月次タブが表示中なら更新
   if(document.getElementById('page-month').classList.contains('active')) renderMonthTab();
@@ -1673,7 +1682,7 @@ function savePunchDay(){
     .filter(Boolean)
     .filter(b=>b.start)
     .filter(b=>!b.end||isBreakValid(b,inVal,outVal));
-  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:validBreaks,remote:isRemote});
+  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:breaksForLeave(selectedLeave,validBreaks),remote:isRemote});
   saveStorage();
   const[y,m]=ds.split('-').map(Number);
   if(getMonthKey(y,m)===getMonthKey(currentMonth.getFullYear(),currentMonth.getMonth()+1))renderMonthTab();
@@ -2579,7 +2588,7 @@ function saveDayModal(){
   const lv=document.querySelector('#day-modal-content .leave-chip.selected')?.dataset.leave||'normal';
   const inT=document.getElementById('modal-in').value.trim();
   const outT=document.getElementById('modal-out').value.trim();
-  const breaks=modalBreakRows.filter(b=>b&&b.start&&b.end);
+  const breaks=breaksForLeave(lv,modalBreakRows.filter(b=>b&&b.start&&b.end));
   const mode=document.querySelector('.modal-tab.active')?.textContent==='予定'?'sched':'actual';
   const isRemote=!!(document.getElementById('modal-remote')?.checked);
   if(mode==='actual'){
