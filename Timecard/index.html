@@ -1253,7 +1253,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v10_2026-12-09.4';
+const APP_VERSION = 'v11_2026-12-09';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -1314,6 +1314,7 @@ window._applyRemoteState = function(data) {
   if(data.monthData) {
     monthData = data.monthData;
     normalizeMonthDataKeys();
+    if(applySchedLeavesToActual()) setTimeout(saveStorage,0);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(monthData));
   }
   if(data.settings) {
@@ -1417,6 +1418,21 @@ function hourlyLeaveFields(lv,ranges,legacyHours){
   if(lv!=='hourly')return {};
   if(ranges.length)return {hourlyRanges:ranges,hourlyHours:calcHourlyLeaveMinutes({leave:'hourly',hourlyRanges:ranges})/60};
   return legacyHours?{hourlyHours:legacyHours}:{};
+}
+// 予定の有給・代休は、翌日以降に実績が無ければ実績として確定する（fromSched:true。以後は予定と連動しない）
+function applySchedLeavesToActual(){
+  const today=toDateStr(new Date());let changed=false;
+  for(const [key,md] of Object.entries(monthData)){
+    const [y,m]=key.split('-').map(Number);if(!y||!m)continue;
+    for(const [d,sob] of Object.entries(md.schedules||{})){
+      if(!sob||!NO_BREAK_LEAVES.includes(sob.leave))continue;
+      const ds=`${y}-${String(m).padStart(2,'0')}-${String(+d).padStart(2,'0')}`;
+      if(ds>=today||(md.days||{})[String(+d)])continue;
+      setDay(ds,{timeIn:'',timeOut:'',leave:sob.leave,breaks:[],remote:false,fromSched:true});
+      changed=true;
+    }
+  }
+  return changed;
 }
 function isEmptyDayRecord(o){return(!o.leave||o.leave==='normal')&&!o.timeIn&&!o.timeOut&&!(o.breaks&&o.breaks.length)&&!o.remote;}
 function saveOrDeleteDay(ds,data){if(isEmptyDayRecord(data))deleteDay(ds);else setDay(ds,data);}
@@ -1549,9 +1565,12 @@ function loadDayToPunch(ds){
   } else {
     document.getElementById('punch-in').value  = '';
     document.getElementById('punch-out').value = '';
-    loadHourlyToPunch(null);
-    selectLeave('normal');
-    document.getElementById('punch-remote').checked = false;
+    // 実績が無い日は予定の半日休・時間休・テレワークを初期値にする（打刻・保存したときに実績になる）
+    const sp = getSched(ds);
+    const preLv = sp && ['half','hourly'].includes(sp.leave) ? sp.leave : 'normal';
+    loadHourlyToPunch(preLv==='hourly' ? {leave:'hourly',hourlyRanges:sp.hourlyRanges||[],hourlyHours:sp.hourlyHours,breaks:sp.breaks} : null);
+    selectLeave(preLv);
+    document.getElementById('punch-remote').checked = !!sp?.remote;
     updateRemoteLabel();
     // デフォルト休憩: 設定があればそれ、なければ1200-1300固定
     const bp = settings.breakPresets || [];
@@ -2453,7 +2472,7 @@ function renderDayList(y,m,data){
     }
 
     // 休暇バッジ
-    const badge=ls?`<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:${ls.bg};color:${ls.color};margin-right:4px;">${ls.label}</span>`:'';
+    const badge=ls?`<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:${ls.bg};color:${ls.color};margin-right:4px;">${ls.label}</span>${obj?.fromSched?'<span style="font-size:10px;color:var(--text3);margin-right:4px;">予定から</span>':''}`:'';
     // テレワークバッジ（実績: 青塗り / 予定のみ: 薄・破線枠）
     const remoteBadge=obj?.remote
       ?`<span style="display:inline-block;padding:2px 6px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(79,142,247,.12);color:var(--accent);margin-right:4px;">🏠</span>`
@@ -4389,6 +4408,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     };
     reader.readAsText(file);
   });
+  if(applySchedLeavesToActual()) saveStorage();
   initPunchTab();
   if(window._renderFirebaseConfigUI) window._renderFirebaseConfigUI();
   // 月次タブは初期非表示なのでデータだけ準備し、タブ切替時に描画
