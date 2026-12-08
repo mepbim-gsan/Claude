@@ -721,8 +721,10 @@ label:first-child{margin-top:0;}
         <div class="leave-chip" data-leave="hourly">時間休</div>
       </div>
       <div id="hourly-leave-input" style="display:none;margin-top:10px;">
-        <label>時間休 取得時間数</label>
-        <input type="number" id="hourly-hours" min="0.5" max="8" step="0.5" value="1">
+        <label>時間休</label>
+        <div id="hourly-picker"></div>
+        <div id="hourly-legacy" style="display:none;font-size:11px;color:var(--text3);margin-top:6px;"></div>
+        <input type="hidden" id="hourly-hours" value="0">
       </div>
       <div style="margin-top:10px;">
         <label id="punch-remote-label" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg3);transition:border-color .15s,background .15s;">
@@ -993,6 +995,7 @@ label:first-child{margin-top:0;}
             <th style="text-align:right">法定休日(h)</th>
             <th style="text-align:right">有給(日)</th>
             <th style="text-align:right">代休(日)</th>
+            <th style="text-align:right">時間休(h)</th>
             <th style="text-align:right">🏠TW(日)</th>
           </tr></thead>
           <tbody id="annual-tbody"></tbody>
@@ -1006,6 +1009,7 @@ label:first-child{margin-top:0;}
             <td id="at-lot" style="text-align:right">-</td>
             <td id="at-paid" style="text-align:right">-</td>
             <td id="at-comp" style="text-align:right">-</td>
+            <td id="at-hourly" style="text-align:right">-</td>
             <td id="at-remote" style="text-align:right">-</td>
           </tr></tfoot>
         </table>
@@ -1249,7 +1253,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-02.2';
+const APP_VERSION = 'v10_2026-12-09.4';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -1258,7 +1262,7 @@ const DEFAULT_WORK_OUT  = '1730';
 const DEFAULT_WORK_LABEL = '08:30〜17:30（デフォルト）';
 let monthData={}, settings={stdHours:8,coreStart:'1000',coreEnd:'1500',presets:[{name:'通常',timeIn:'0900',timeOut:'1800'},{name:'早出',timeIn:'0800',timeOut:'1700'}],breakPresets:[{start:'1200',end:'1300'}],holidays:[],workItems:[{id:'w001',name:'共通作業',jobNo:'COMMON',color:'#4f8ef7'},{id:'w002',name:'社内対応',jobNo:'INTERNAL',color:'#3ecf8e'}]};
 let currentMonth=new Date(), currentYear=new Date().getFullYear();
-let selectedLeave='normal', breakRows=[], dayModalDate=null, currentChart=null, modalBreakRows=[];
+let selectedLeave='normal', breakRows=[], dayModalDate=null, currentChart=null, modalBreakRows=[], modalHourlyState={sel:new Set(),extra:[]}, modalHourlyLegacy=0;
 
 const DEFAULT_HOLIDAYS=[
   {date:'2024-01-01',name:'元日'},{date:'2024-01-08',name:'成人の日'},{date:'2024-02-11',name:'建国記念の日'},{date:'2024-02-12',name:'建国記念の日 振替'},{date:'2024-02-23',name:'天皇誕生日'},{date:'2024-03-20',name:'春分の日'},{date:'2024-04-29',name:'昭和の日'},{date:'2024-05-03',name:'憲法記念日'},{date:'2024-05-04',name:'みどりの日'},{date:'2024-05-05',name:'こどもの日'},{date:'2024-05-06',name:'こどもの日 振替'},{date:'2024-07-15',name:'海の日'},{date:'2024-08-11',name:'山の日'},{date:'2024-08-12',name:'山の日 振替'},{date:'2024-09-16',name:'敬老の日'},{date:'2024-09-22',name:'秋分の日'},{date:'2024-09-23',name:'秋分の日 振替'},{date:'2024-10-14',name:'スポーツの日'},{date:'2024-11-03',name:'文化の日'},{date:'2024-11-04',name:'文化の日 振替'},{date:'2024-11-23',name:'勤労感謝の日'},
@@ -1295,6 +1299,12 @@ function normalizeMonthDataKeys(){
         normalized[String(+k)]=v;
       }
       md[section]=normalized;
+    }
+    // 有給・代休の日に残っている休憩を除去（以前の保存分）
+    for(const section of['days','schedules']){
+      for(const o of Object.values(md[section]||{})){
+        if(o&&NO_BREAK_LEAVES.includes(o.leave)&&o.breaks&&o.breaks.length)o.breaks=[];
+      }
     }
   }
 }
@@ -1356,7 +1366,7 @@ function calcWorkMinutes(o){
     const bs=parseTime(b.start),be=parseTime(b.end);
     if(bs!==null&&be!==null){let bd=be-bs;if(bd<0)bd+=24*60;t-=bd;}
   }
-  if(lv==='hourly'&&o.hourlyHours)t-=o.hourlyHours*60; // 時間休は差し引く
+  t-=calcHourlyLeaveMinutes(o); // 時間休は差し引く
   return Math.max(0,t);
 }
 
@@ -1391,6 +1401,23 @@ function getSched(ds){const[y,m,d]=ds.split('-');return(monthData[getMonthKey(+y
 function setDay(ds,data){const[y,m,d]=ds.split('-');const key=getMonthKey(+y,+m);if(!monthData[key])monthData[key]={days:{},schedules:{}};monthData[key].days[String(+d)]=data;}
 function deleteDay(ds){const[y,m,d]=ds.split('-');const key=getMonthKey(+y,+m);if(monthData[key]?.days)delete monthData[key].days[String(+d)];}
 // 出退勤・休暇・休憩・テレワークいずれも入力がない実質空のレコードかどうか（実績削除と同じ扱いにするため）
+// 有給・代休（終日）は休憩を記録しない（デフォルトの昼休み1200-1300が残って保存されるのを防ぐ）
+const NO_BREAK_LEAVES=['paid','comp'];
+function breaksForLeave(lv,breaks){return NO_BREAK_LEAVES.includes(lv)?[]:breaks;}
+// 時間休の分数：時刻範囲（hourlyRanges、複数可）があればその合計、無ければ旧形式の時間数（hourlyHours）
+function calcHourlyLeaveMinutes(o){
+  if(!o||o.leave!=='hourly')return 0;
+  if(Array.isArray(o.hourlyRanges)&&o.hourlyRanges.length){
+    return o.hourlyRanges.reduce((s,r)=>{const a=parseTime(r.start),b=parseTime(r.end);if(a===null||b===null)return s;let d=b-a;if(d<0)d+=1440;return s+d;},0);
+  }
+  return (parseFloat(o.hourlyHours)||0)*60;
+}
+// 時間休の保存値：範囲があれば範囲と合計時間、無ければ旧形式の時間数のみ
+function hourlyLeaveFields(lv,ranges,legacyHours){
+  if(lv!=='hourly')return {};
+  if(ranges.length)return {hourlyRanges:ranges,hourlyHours:calcHourlyLeaveMinutes({leave:'hourly',hourlyRanges:ranges})/60};
+  return legacyHours?{hourlyHours:legacyHours}:{};
+}
 function isEmptyDayRecord(o){return(!o.leave||o.leave==='normal')&&!o.timeIn&&!o.timeOut&&!(o.breaks&&o.breaks.length)&&!o.remote;}
 function saveOrDeleteDay(ds,data){if(isEmptyDayRecord(data))deleteDay(ds);else setDay(ds,data);}
 function setSched(ds,data){const[y,m,d]=ds.split('-');const key=getMonthKey(+y,+m);if(!monthData[key])monthData[key]={days:{},schedules:{}};monthData[key].schedules[String(+d)]=data;}
@@ -1495,6 +1522,16 @@ function loadDateToPunch(ds){
   loadDayToPunch(ds);
 }
 
+function loadHourlyToPunch(d){
+  const ranges=(d&&Array.isArray(d.hourlyRanges))?d.hourlyRanges:[];
+  hourlyState=splitHourlyRanges(ranges,d?.breaks);
+  // 旧形式（時間数のみ）の時間休は時間数を保持して表示
+  const legacy=(d&&d.leave==='hourly'&&!ranges.length&&parseFloat(d.hourlyHours))||0;
+  document.getElementById('hourly-hours').value=legacy;
+  const lg=document.getElementById('hourly-legacy');
+  lg.style.display=legacy?'block':'none';
+  lg.textContent=legacy?`旧形式の記録：${legacy}時間（時間を選ぶと置き換わります）`:'';
+}
 function loadDayToPunch(ds){
   breakRows=[];
   document.getElementById('break-list').innerHTML='';
@@ -1502,8 +1539,8 @@ function loadDayToPunch(ds){
   if(d){
     document.getElementById('punch-in').value  = d.timeIn  || '';
     document.getElementById('punch-out').value = d.timeOut || '';
+    loadHourlyToPunch(d);
     selectLeave(d.leave || 'normal');
-    if(d.hourlyHours) document.getElementById('hourly-hours').value = d.hourlyHours;
     document.getElementById('punch-remote').checked = !!d.remote;
     updateRemoteLabel();
     for(const b of (d.breaks||[])) addBreakRow(b.start, b.end, !!b.stamped);
@@ -1512,6 +1549,7 @@ function loadDayToPunch(ds){
   } else {
     document.getElementById('punch-in').value  = '';
     document.getElementById('punch-out').value = '';
+    loadHourlyToPunch(null);
     selectLeave('normal');
     document.getElementById('punch-remote').checked = false;
     updateRemoteLabel();
@@ -1539,6 +1577,66 @@ function isBreakValid(b,inVal,outVal){
   let bEnd=be;if(bEnd<=bStart)bEnd+=24*60;
   return bStart>=inM&&bEnd<=wEnd;
 }
+// 時間休ピッカー：コアタイム内の1時間単位ボタン（休憩と重なる時間は出さない）
+let hourlyState={sel:new Set(),extra:[]};
+function hhmm(m){return String(Math.floor(m/60)).padStart(2,'0')+String(m%60).padStart(2,'0');}
+function getHourlySlots(breaks){
+  const cs=parseTime(settings.coreStart||'1000'),ce=parseTime(settings.coreEnd||'1500');
+  const res=[];if(cs===null||ce===null)return res;
+  for(let t=cs;t+60<=ce;t+=60){
+    const hit=(breaks||[]).some(b=>{const bs=parseTime(b&&b.start),be=parseTime(b&&b.end);return bs!==null&&be!==null&&Math.min(t+60,be)-Math.max(t,bs)>0;});
+    if(!hit)res.push(t);
+  }
+  return res;
+}
+// 保存済みの範囲を、1時間ボタンの選択と、ボタンに分解できない範囲（コアタイム外等の記録）に分ける
+function splitHourlyRanges(ranges,breaks){
+  const slots=getHourlySlots(breaks),sel=new Set(),extra=[];
+  for(const r of ranges||[]){
+    const a=parseTime(r.start),b=parseTime(r.end);
+    if(a===null||b===null)continue;
+    const cover=[];for(let t=a;t<b;t+=60)cover.push(t);
+    if(b>a&&(b-a)%60===0&&cover.every(t=>slots.includes(t)))cover.forEach(t=>sel.add(t));
+    else extra.push({start:r.start,end:r.end});
+  }
+  return {sel,extra};
+}
+// 選択中のボタン（勤務時間内・休憩と重ならないもの）を連続範囲にまとめ、その他の記録と合わせて返す
+function hourlyRangesFromState(state,breaks,inVal,outVal){
+  const ok=getHourlySlots(breaks).filter(t=>isBreakValid({start:hhmm(t),end:hhmm(t+60)},inVal,outVal));
+  const ts=[...state.sel].filter(t=>ok.includes(t)).sort((x,y)=>x-y);
+  const out=[];for(const t of ts){const last=out[out.length-1];if(last&&last.e===t)last.e=t+60;else out.push({s:t,e:t+60});}
+  return out.map(r=>({start:hhmm(r.s),end:hhmm(r.e)})).concat(state.extra);
+}
+function renderHourlyPicker(el,state,breaks,inVal,outVal,onChange){
+  if(!el)return;
+  const cs=parseTime(settings.coreStart||'1000'),ce=parseTime(settings.coreEnd||'1500');
+  const slots=getHourlySlots(breaks);
+  const lbl=t=>(t%60?formatTime(t):String(t/60))+'-'+((t+60)%60?formatTime(t+60):String((t+60)/60));
+  el.innerHTML=`<div style="font-size:11px;color:var(--text3);margin-bottom:6px;">コアタイム ${cs!==null?formatTime(cs):'--'}〜${ce!==null?formatTime(ce):'--'}・1時間単位</div>`;
+  const row=document.createElement('div');row.className='leave-type-row';
+  slots.forEach(t=>{
+    const ch=document.createElement('div');
+    const usable=isBreakValid({start:hhmm(t),end:hhmm(t+60)},inVal,outVal);
+    ch.className='leave-chip'+(state.sel.has(t)&&usable?' selected':'');ch.textContent=lbl(t);
+    if(!usable){ch.style.opacity='.35';ch.style.cursor='default';ch.title='勤務時間外';}
+    else ch.addEventListener('click',()=>{state.sel.has(t)?state.sel.delete(t):state.sel.add(t);onChange();});
+    row.appendChild(ch);
+  });
+  if(!slots.length)row.innerHTML='<span style="font-size:12px;color:var(--text3);">選べる時間がありません（設定のコアタイムを確認してください）</span>';
+  el.appendChild(row);
+  state.extra.forEach((r,i)=>{
+    const d=document.createElement('div');d.style.cssText='display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--text2);';
+    d.innerHTML=`<span style="flex:1;">コアタイム外の記録：${formatTime(parseTime(r.start))}〜${formatTime(parseTime(r.end))}</span>`;
+    const x=document.createElement('button');x.className='btn btn-ghost btn-sm';x.textContent='✕';x.addEventListener('click',()=>{state.extra.splice(i,1);onChange();});
+    d.appendChild(x);el.appendChild(d);
+  });
+  const mins=calcHourlyLeaveMinutes({leave:'hourly',hourlyRanges:hourlyRangesFromState(state,breaks,inVal,outVal)});
+  const tot=document.createElement('div');tot.style.cssText='font-size:12px;color:var(--text2);margin-top:6px;';
+  tot.textContent=`選択中：${Math.round(mins/60*100)/100}時間`;el.appendChild(tot);
+}
+function punchValidBreaks(){return breakRows.filter(b=>b&&b.start&&b.end);}
+function collectHourlyRanges(inVal,outVal){return hourlyRangesFromState(hourlyState,punchValidBreaks(),inVal,outVal);}
 function addBreakRow(start='',end='',stamped=false){
   const idx=breakRows.length;breakRows.push({start,end,stamped});
   const div=document.createElement('div');div.className='break-row';div.dataset.idx=idx;
@@ -1592,7 +1690,8 @@ function updateDaySummary(live=false){
     if(valid) validBreaks.push(b);
   });
 
-  const o={timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:validBreaks};
+  renderHourlyPicker(document.getElementById('hourly-picker'),hourlyState,punchValidBreaks(),inVal,outVal,()=>updateDaySummary());
+  const o={timeIn:inVal,timeOut:outVal,leave:selectedLeave,...hourlyLeaveFields(selectedLeave,collectHourlyRanges(inVal,outVal),parseFloat(document.getElementById('hourly-hours').value)||0),breaks:validBreaks};
   const wM=calcWorkMinutes(o);
   const bM=validBreaks.reduce((s,b)=>{const bs=parseTime(b.start),be=parseTime(b.end);if(bs!==null&&be!==null){let bd=be-bs;if(bd<0)bd+=1440;return s+bd;}return s;},0);
   const stdM=(settings.stdHours||8)*60;
@@ -1656,7 +1755,7 @@ function autoSavePunch(){
   // 開始のみの休憩も保存対象に含める（終了が空でも記録）
   const allBreaks=breakRows.filter(Boolean).filter(b=>b.start);
   const validBreaks=allBreaks.filter(b=>!b.end||isBreakValid(b,inVal,outVal));
-  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:validBreaks,remote:isRemote});
+  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,...hourlyLeaveFields(selectedLeave,collectHourlyRanges(inVal,outVal),parseFloat(document.getElementById('hourly-hours').value)||0),breaks:breaksForLeave(selectedLeave,validBreaks),remote:isRemote});
   saveStorage();
   // 月次タブが表示中なら更新
   if(document.getElementById('page-month').classList.contains('active')) renderMonthTab();
@@ -1673,7 +1772,7 @@ function savePunchDay(){
     .filter(Boolean)
     .filter(b=>b.start)
     .filter(b=>!b.end||isBreakValid(b,inVal,outVal));
-  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,hourlyHours:parseFloat(document.getElementById('hourly-hours').value)||0,breaks:validBreaks,remote:isRemote});
+  saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,...hourlyLeaveFields(selectedLeave,collectHourlyRanges(inVal,outVal),parseFloat(document.getElementById('hourly-hours').value)||0),breaks:breaksForLeave(selectedLeave,validBreaks),remote:isRemote});
   saveStorage();
   const[y,m]=ds.split('-').map(Number);
   if(getMonthKey(y,m)===getMonthKey(currentMonth.getFullYear(),currentMonth.getMonth()+1))renderMonthTab();
@@ -2093,10 +2192,25 @@ function renderHeatmap(y, m, data) {
   }
 }
 
+// Chart.jsが読み込めていない場合（htmlpreview等）は別CDNから読み直し、読めたら描き直す。グラフ以外の描画は止めない
+let chartLoading=false;
+function ensureChart(onReady){
+  if(typeof Chart!=='undefined')return true;
+  if(!chartLoading){
+    chartLoading=true;
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+    s.onload=()=>{chartLoading=false;onReady();};
+    s.onerror=()=>{chartLoading=false;};
+    document.head.appendChild(s);
+  }
+  return false;
+}
 function renderMonthChart(y,m,data,bizDays,_unused,legalLimit){
   const container=document.getElementById('chart-container');
   if(container.offsetParent===null){chartPending=true;return;}
   chartPending=false;
+  if(!ensureChart(()=>renderMonthTab()))return;
   const dim=new Date(y,m,0).getDate(),today=toDateStr(new Date());
   const monthEnd=`${y}-${String(m).padStart(2,'0')}-${String(dim).padStart(2,'0')}`;
   const isPast = monthEnd < today.slice(0,7)+'-01' ? false : monthEnd < today; // 過去月判定
@@ -2430,11 +2544,14 @@ function openDayModal(ds){
       ch.addEventListener('click',()=>{
         lr.querySelectorAll('.leave-chip').forEach(x=>x.classList.remove('selected'));
         ch.classList.add('selected');
+        const hw=document.getElementById('modal-hourly-wrap');if(hw)hw.style.display=l==='hourly'?'block':'none';
       });
       lr.appendChild(ch);
     });
   };
   c.appendChild(lr);
+  // 時間休（打刻タブと同じく休暇区分チップ直下。中身はbuildFormで実績/予定ごとに作り直す）
+  const hwHost=document.createElement('div');c.appendChild(hwHost);
 
   // テレワークトグル（実績・予定共通）：タブの上・休暇区分チップ直下
   const remoteWrap=document.createElement('div');remoteWrap.style.cssText='margin-top:10px;';
@@ -2514,6 +2631,18 @@ function openDayModal(ds){
     ab.style.cssText='width:100%;margin-top:8px;background:transparent;border:1px dashed var(--border);color:var(--text2);border-radius:8px;padding:8px;cursor:pointer;font-size:13px;';
     ab.textContent='＋ 休憩';ab.addEventListener('click',()=>addModalBreakRow());form.appendChild(ab);
 
+    // 時間休（時間休選択時のみ表示、コアタイム内の1時間単位）
+    const ranges=Array.isArray(src?.hourlyRanges)?src.hourlyRanges:[];
+    modalHourlyState=splitHourlyRanges(ranges,src?.breaks);
+    modalHourlyLegacy=(src?.leave==='hourly'&&!ranges.length&&parseFloat(src?.hourlyHours))||0;
+    const hw=document.createElement('div');hw.id='modal-hourly-wrap';hw.style.cssText='margin-top:10px;display:'+((src?.leave==='hourly')?'block':'none');
+    hw.innerHTML=`<label>時間休</label><div id="modal-hourly-container"></div>`
+      +(modalHourlyLegacy?`<div style="font-size:11px;color:var(--text3);margin-top:6px;">旧形式の記録：${modalHourlyLegacy}時間（時間を選ぶと置き換わります）</div>`:'');
+    hwHost.innerHTML='';hwHost.appendChild(hw);
+    renderModalHourlyPicker();
+    // 出退勤の変更で勤務時間外のボタンを更新
+    ['modal-in','modal-out'].forEach(id=>document.getElementById(id)?.addEventListener('input',renderModalHourlyPicker));
+
     // 削除ボタン表示切替
     const delBtn=document.getElementById('btn-modal-delete');
     const hasData=mode==='actual'?!!getDay(ds):!!getSched(ds);
@@ -2533,6 +2662,10 @@ function openDayModal(ds){
 
   buildForm('actual');
   openModal('day-modal');
+}
+function modalValidBreaks(){return modalBreakRows.filter(b=>b&&b.start&&b.end);}
+function renderModalHourlyPicker(){
+  renderHourlyPicker(document.getElementById('modal-hourly-container'),modalHourlyState,modalValidBreaks(),document.getElementById('modal-in')?.value||'',document.getElementById('modal-out')?.value||'',renderModalHourlyPicker);
 }
 function addModalBreakRow(s='',e=''){
   const idx=modalBreakRows.length;
@@ -2558,8 +2691,8 @@ function addModalBreakRow(s='',e=''){
     i1.style.borderColor=valid?'':'var(--danger)';
     i2.style.borderColor=valid?'':'var(--danger)';
   };
-  i1.addEventListener('input',ev=>{modalBreakRows[idx].start=ev.target.value;validateBreak();});
-  i2.addEventListener('input',ev=>{modalBreakRows[idx].end=ev.target.value;validateBreak();});
+  i1.addEventListener('input',ev=>{modalBreakRows[idx].start=ev.target.value;validateBreak();renderModalHourlyPicker();});
+  i2.addEventListener('input',ev=>{modalBreakRows[idx].end=ev.target.value;validateBreak();renderModalHourlyPicker();});
   // modal-inとmodal-outの変更時も再検証
   setTimeout(()=>{
     document.getElementById('modal-in')?.addEventListener('input',validateBreak);
@@ -2570,7 +2703,7 @@ function addModalBreakRow(s='',e=''){
   sep.textContent='〜';sep.style.cssText='color:var(--text2);flex-shrink:0;font-size:14px;';
   const delBtn=document.createElement('button');
   delBtn.className='btn btn-ghost btn-sm';delBtn.textContent='✕';delBtn.style.flexShrink='0';
-  delBtn.addEventListener('click',()=>{modalBreakRows[idx]=null;div.remove();});
+  delBtn.addEventListener('click',()=>{modalBreakRows[idx]=null;div.remove();renderModalHourlyPicker();});
   div.append(i1,sep,i2,errBadge,delBtn);
   document.getElementById('modal-break-container').appendChild(div);
 }
@@ -2579,13 +2712,14 @@ function saveDayModal(){
   const lv=document.querySelector('#day-modal-content .leave-chip.selected')?.dataset.leave||'normal';
   const inT=document.getElementById('modal-in').value.trim();
   const outT=document.getElementById('modal-out').value.trim();
-  const breaks=modalBreakRows.filter(b=>b&&b.start&&b.end);
+  const breaks=breaksForLeave(lv,modalBreakRows.filter(b=>b&&b.start&&b.end));
+  const hourly=hourlyLeaveFields(lv,hourlyRangesFromState(modalHourlyState,modalValidBreaks(),inT,outT),modalHourlyLegacy);
   const mode=document.querySelector('.modal-tab.active')?.textContent==='予定'?'sched':'actual';
   const isRemote=!!(document.getElementById('modal-remote')?.checked);
   if(mode==='actual'){
-    saveOrDeleteDay(dayModalDate,{timeIn:inT,timeOut:outT,leave:lv,breaks,remote:isRemote});
+    saveOrDeleteDay(dayModalDate,{timeIn:inT,timeOut:outT,leave:lv,...hourly,breaks,remote:isRemote});
   } else {
-    setSched(dayModalDate,{timeIn:inT,timeOut:outT,leave:lv,breaks,remote:isRemote});
+    setSched(dayModalDate,{timeIn:inT,timeOut:outT,leave:lv,...hourly,breaks,remote:isRemote});
   }
   saveStorage();closeModal('day-modal');renderMonthTab();
 }
@@ -2827,6 +2961,14 @@ function getCellLockState(ds,slot){
     if(bs<inM){bs+=1440;be+=1440;}
     const overlap=Math.min(end,be)-Math.max(start,bs);
     if(overlap>=7.5)return 'break';
+  }
+  // 時間休の時間帯も休憩と同じくロック（グレー表示）
+  for(const r of(dayData.leave==='hourly'&&Array.isArray(dayData.hourlyRanges)?dayData.hourlyRanges:[])){
+    let rs=parseTime(r.start),re=parseTime(r.end);
+    if(rs===null||re===null)continue;
+    if(re<=rs)re+=1440;
+    if(rs<inM){rs+=1440;re+=1440;}
+    if(Math.min(end,re)-Math.max(start,rs)>=7.5)return 'break';
   }
   return '';
 }
@@ -3699,6 +3841,7 @@ function shadeColor(hex,t){
 }
 function _renderAnnualPie(){
   if(!_annualChartData)return;
+  if(!ensureChart(()=>renderAnnualTab()))return;
   const {months,colorMap,monthLabels}=_annualChartData;
   const titleEl=document.getElementById('annual-pie-title');
   const scopeLabel=annualSelectedMonth!==null?monthLabels[annualSelectedMonth]:'年間合計';
@@ -3787,6 +3930,7 @@ function _renderAnnualPie(){
 }
 
 function renderAnnualJobCharts(){
+  if(!ensureChart(()=>renderAnnualTab()))return;
   const isDark=document.documentElement.getAttribute('data-theme')==='dark';
   const textColor=isDark?'rgba(255,255,255,.7)':'rgba(0,0,0,.6)';
   const gridColor=isDark?'rgba(255,255,255,.08)':'rgba(0,0,0,.08)';
@@ -3865,13 +4009,13 @@ function renderAnnualJobCharts(){
 function renderAnnualTab(){
   document.getElementById('year-label').textContent=`${currentYear}年`;
   const cm=new Date().getMonth()+1,cy=new Date().getFullYear();
-  let tA=0,tLL=0,tLOT=0,tHol=0,tPaid=0,tComp=0,tRemote=0,tBiz=0,tWorkDays=0;
+  let tA=0,tLL=0,tLOT=0,tHol=0,tPaid=0,tComp=0,tRemote=0,tBiz=0,tWorkDays=0,tHourly=0;
   const rows=[];
   for(let mon=1;mon<=12;mon++){
     const key=getMonthKey(currentYear,mon),data=monthData[key]||{days:{},schedules:{}};
     const legalLim=calcLegalLimit(currentYear,mon);
     const dim=new Date(currentYear,mon,0).getDate();
-    let actual=0,holWork=0,paid=0,comp=0,remote=0,workDays=0;
+    let actual=0,holWork=0,paid=0,comp=0,remote=0,workDays=0,hourly=0;
     const biz=getBusinessDays(currentYear,mon).length;
     for(let d=1;d<=dim;d++){
       const obj=(data.days||{})[String(d)];
@@ -3882,11 +4026,12 @@ function renderAnnualTab(){
       if(obj.leave==='paid')paid++;
       if(obj.leave==='comp')comp++;
       if(obj.leave==='half')paid+=0.5;
+      hourly+=calcHourlyLeaveMinutes(obj);
       if(obj.remote&&wm>0)remote++;
       if(wm>0)workDays++;
     }
     const lot=Math.max(0,actual-legalLim);
-    tA+=actual;tLL+=legalLim;tLOT+=lot;tHol+=holWork;tPaid+=paid;tComp+=comp;tRemote+=remote;tBiz+=biz;tWorkDays+=workDays;
+    tA+=actual;tLL+=legalLim;tLOT+=lot;tHol+=holWork;tPaid+=paid;tComp+=comp;tRemote+=remote;tBiz+=biz;tWorkDays+=workDays;tHourly+=hourly;
     const ic=(currentYear===cy&&mon===cm);
     const r=(v)=>`style="text-align:right">${v}`;
     rows.push(`<tr class="${ic?'current-month':''}">
@@ -3899,6 +4044,7 @@ function renderAnnualTab(){
       <td style="text-align:right;color:${holWork>0?'var(--danger)':'var(--text)'}">${formatHours(holWork)}</td>
       <td ${r(paid>0?paid:'-')}</td>
       <td ${r(comp>0?comp:'-')}</td>
+      <td ${r(hourly>0?formatHours(hourly):'-')}</td>
       <td style="text-align:right;color:${remote>0?'var(--accent)':'var(--text)'}">${remote>0?remote:'-'}</td>
     </tr>`);
   }
@@ -3911,6 +4057,7 @@ function renderAnnualTab(){
   document.getElementById('at-lot').textContent=formatHours(tHol);
   document.getElementById('at-paid').textContent=tPaid;
   document.getElementById('at-comp').textContent=tComp;
+  document.getElementById('at-hourly').textContent=tHourly>0?formatHours(tHourly):'-';
   document.getElementById('at-remote').textContent=tRemote>0?tRemote:'-';
   renderAnnualJobCharts();
 }
@@ -3953,13 +4100,13 @@ function exportExcel(){
 
   // 年間サマリシート
   const ws2=[[`${currentYear}年 年間サマリ`],[],
-    ['月','営業日(日)','実労働日(日)','実労働(h)','所定(h)','所定残業(h)','法定残業(h)','有給(日)','代休(日)','テレワーク(日)']];
-  let tA=0,tP=0,tCOT=0,tLOT=0,tPaid=0,tComp=0,tRem=0,tBiz=0,tWd=0;
+    ['月','営業日(日)','実労働日(日)','実労働(h)','所定(h)','所定残業(h)','法定残業(h)','有給(日)','代休(日)','時間休(h)','テレワーク(日)']];
+  let tA=0,tP=0,tCOT=0,tLOT=0,tPaid=0,tComp=0,tRem=0,tBiz=0,tWd=0,tHr=0;
   for(let mon=1;mon<=12;mon++){
     const mk=getMonthKey(currentYear,mon),md=monthData[mk]||{days:{},schedules:{}};
     const biz=getBusinessDays(currentYear,mon),pres=calcPrescribed(biz);
     const legalLim2=calcLegalLimit(currentYear,mon),dim2=new Date(currentYear,mon,0).getDate();
-    let a=0,p=0,co=0,rem=0,wd=0;
+    let a=0,p=0,co=0,rem=0,wd=0,hr=0;
     for(let d=1;d<=dim2;d++){
       const o=(md.days||{})[String(d)];
       if(!o)continue;
@@ -3969,19 +4116,20 @@ function exportExcel(){
       if(o.leave==='paid')p++;
       if(o.leave==='comp')co++;
       if(o.leave==='half')p+=0.5;
+      hr+=calcHourlyLeaveMinutes(o);
       if(o.remote&&wm>0)rem++;
       if(wm>0)wd++;
     }
     const c=Math.max(0,a-pres),l=Math.max(0,a-legalLim2);
-    tA+=a;tP+=pres;tCOT+=c;tLOT+=l;tPaid+=p;tComp+=co;tRem+=rem;tBiz+=biz.length;tWd+=wd;
+    tA+=a;tP+=pres;tCOT+=c;tLOT+=l;tPaid+=p;tComp+=co;tRem+=rem;tBiz+=biz.length;tWd+=wd;tHr+=hr;
     ws2.push([`${mon}月`,biz.length,wd,parseFloat((a/60).toFixed(2)),parseFloat((pres/60).toFixed(2)),
-      parseFloat((c/60).toFixed(2)),parseFloat((l/60).toFixed(2)),p||0,co||0,rem||0]);
+      parseFloat((c/60).toFixed(2)),parseFloat((l/60).toFixed(2)),p||0,co||0,parseFloat((hr/60).toFixed(2)),rem||0]);
   }
   ws2.push([]);
   ws2.push(['合計',tBiz,tWd,parseFloat((tA/60).toFixed(2)),parseFloat((tP/60).toFixed(2)),
-    parseFloat((tCOT/60).toFixed(2)),parseFloat((tLOT/60).toFixed(2)),tPaid,tComp,tRem]);
+    parseFloat((tCOT/60).toFixed(2)),parseFloat((tLOT/60).toFixed(2)),tPaid,tComp,parseFloat((tHr/60).toFixed(2)),tRem]);
   const s2=XLSX.utils.aoa_to_sheet(ws2);
-  s2['!cols']=[{wch:6},{wch:10},{wch:12},{wch:12},{wch:10},{wch:14},{wch:12},{wch:8},{wch:8},{wch:12}];
+  s2['!cols']=[{wch:6},{wch:10},{wch:12},{wch:12},{wch:10},{wch:14},{wch:12},{wch:8},{wch:8},{wch:10},{wch:12}];
   XLSX.utils.book_append_sheet(wb,s2,`${currentYear}年サマリ`);
   XLSX.writeFile(wb,`timecard_${currentYear}.xlsx`);
 }
@@ -4034,7 +4182,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   document.getElementById('punch-in').addEventListener('input',()=>updateDaySummary());
   document.getElementById('punch-out').addEventListener('input',()=>updateDaySummary());
-  document.getElementById('hourly-hours').addEventListener('input',()=>updateDaySummary());
   document.getElementById('add-break-btn').addEventListener('click',()=>addBreakRow('',''));
   document.getElementById('btn-save-punch').addEventListener('click',savePunchDay);
   document.getElementById('leave-chips').addEventListener('click',e=>{const c=e.target.closest('.leave-chip');if(c)selectLeave(c.dataset.leave);});
