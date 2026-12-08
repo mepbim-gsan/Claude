@@ -1253,7 +1253,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v10_2026-12-09.2';
+const APP_VERSION = 'v10_2026-12-09.3';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -2535,6 +2535,8 @@ function openDayModal(ds){
     });
   };
   c.appendChild(lr);
+  // 時間休（打刻タブと同じく休暇区分チップ直下。中身はbuildFormで実績/予定ごとに作り直す）
+  const hwHost=document.createElement('div');c.appendChild(hwHost);
 
   // テレワークトグル（実績・予定共通）：タブの上・休暇区分チップ直下
   const remoteWrap=document.createElement('div');remoteWrap.style.cssText='margin-top:10px;';
@@ -2618,10 +2620,10 @@ function openDayModal(ds){
     const ranges=Array.isArray(src?.hourlyRanges)?src.hourlyRanges:[];
     modalHourlyState=splitHourlyRanges(ranges,src?.breaks);
     modalHourlyLegacy=(src?.leave==='hourly'&&!ranges.length&&parseFloat(src?.hourlyHours))||0;
-    const hw=document.createElement('div');hw.id='modal-hourly-wrap';hw.style.display=(src?.leave==='hourly')?'block':'none';
-    hw.innerHTML=`<div style="font-size:11px;color:var(--text2);letter-spacing:.08em;margin-top:12px;margin-bottom:2px;font-weight:600;">時間休</div><div id="modal-hourly-container"></div>`
+    const hw=document.createElement('div');hw.id='modal-hourly-wrap';hw.style.cssText='margin-top:10px;display:'+((src?.leave==='hourly')?'block':'none');
+    hw.innerHTML=`<label>時間休</label><div id="modal-hourly-container"></div>`
       +(modalHourlyLegacy?`<div style="font-size:11px;color:var(--text3);margin-top:6px;">旧形式の記録：${modalHourlyLegacy}時間（時間を選ぶと置き換わります）</div>`:'');
-    form.appendChild(hw);
+    hwHost.innerHTML='';hwHost.appendChild(hw);
     renderModalHourlyPicker();
     // 出退勤の変更で勤務時間外のボタンを更新
     ['modal-in','modal-out'].forEach(id=>document.getElementById(id)?.addEventListener('input',renderModalHourlyPicker));
