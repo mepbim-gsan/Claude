@@ -308,7 +308,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
       <div class="kpi-grid" id="home-release"></div>
     </div>
     <div class="card">
-      <div class="card-title">概要</div>
+      <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;"><span>概要</span><span id="home-tire"></span></div>
       <div class="kpi-grid" id="home-kpi"></div>
       <div class="muted" id="home-kpi-total" style="margin-top:10px;text-align:right;"></div>
     </div>
@@ -486,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.6';
+const APP_VERSION = 'v09_2026-12-10.7';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1041,6 +1041,9 @@ function chipsHtml(cats, cur, key){
 
 /* ---------- ホーム ---------- */
 function renderHome(){
+  // 今はいているタイヤ（手放した車は出さない）。押すとメンテのタイヤへ
+  const tn = rel() ? null : tireStats().now.find(t=>t.on);
+  $('home-tire').innerHTML = tn ? `<span class="badge plan" style="font-size:11px;cursor:pointer;margin:0;" onclick="state.maintFilter='タイヤ';showPage('maint')">${tn.season}タイヤ装着中</span>` : '';
   const entries = costEntries().filter(e=>inYear(e.date));
   const sum = g => entries.filter(e=>!g||e.group===g).reduce((s,e)=>s+e.amount,0);
   const total = sum(), running = entries.filter(e=>!e.initial).reduce((s,e)=>s+e.amount,0);
