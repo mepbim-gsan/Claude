@@ -486,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.4';
+const APP_VERSION = 'v09_2026-12-10.5';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1630,12 +1630,12 @@ function tireHtml(){
   h += '<div class="tire-grid">' + now.map(t=>{
     const d = dotDate(t.dot);
     const per = d ? `<span>${t.dot.slice(2)}年${+t.dot.slice(0,2)}週製</span><span>${monthsBetween(d, todayStr())}</span>` : `<span>${ym(t.first)}〜</span><span>${monthsBetween(t.first, todayStr())}</span>`;
-    return name(t) + `<span class="km">${fmt(Math.round(t.km))} km</span><span class="muted per2">${per}</span>`;
+    return name(t) + `<span class="muted per2">${per}</span><span class="km">${fmt(Math.round(t.km))} km</span>`;
   }).join('');
   // 過去のタイヤ（同じ列に揃えるため同じ grid 内に）
   if(past.length){
     h += `<span class="tire-past-h" onclick="state.tirePast=!state.tirePast;renderMaint()">過去のタイヤ ${past.length}件 <span>${state.tirePast?'▴':'›'}</span></span>`;
-    if(state.tirePast) h += past.map(t=>name(t,'past') + `<span class="km past">${fmt(Math.round(t.km))} km</span><span class="muted per2 past"><span>${t.first.slice(2,7).replace('-','/')}〜${t.endDate.slice(2,7).replace('-','/')}</span>${t.price?`<span>${yen(t.price)}</span>`:''}</span>`).join('');
+    if(state.tirePast) h += past.map(t=>name(t,'past') + `<span class="muted per2 past"><span>${t.first.slice(2,7).replace('-','/')}〜${t.endDate.slice(2,7).replace('-','/')}</span>${t.price?`<span>${yen(t.price)}</span>`:''}</span><span class="km past">${fmt(Math.round(t.km))} km</span>`).join('');
   }
   return h + '</div>';
 }
