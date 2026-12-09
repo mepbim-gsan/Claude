@@ -117,11 +117,12 @@ button{font-family:inherit;}
 .r-int{font-size:11px;color:var(--accent);margin-top:2px;}
 .row.sub-entry{border-left:3px solid var(--accent);}
 .row.planned{border-style:dashed;}
-.tire-grid{display:grid;grid-template-columns:1fr auto auto;column-gap:0;align-items:stretch;font-size:14px;}
+.tire-grid{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:0;align-items:stretch;font-size:14px;}
 .tire-grid>span{padding:6px 0 6px 8px;border-top:1px solid var(--border);white-space:nowrap;display:flex;align-items:center;}
 .tire-grid .badge{font-size:10px;padding:0 4px;margin-left:4px;}
 .tire-grid .km{justify-content:flex-end;font-weight:700;}
-.tire-grid>span:nth-child(3n+1){padding-left:0;}
+.tire-grid>span:nth-child(3n+1){padding-left:0;flex-direction:column;align-items:flex-start;justify-content:center;}
+.tire-grid .brand{font-size:11px;color:var(--text3);max-width:100%;overflow:hidden;text-overflow:ellipsis;}
 .tire-grid .muted{font-size:12px;}
 .sub-line{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer;}
 .sub-line .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -482,7 +483,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10';
+const APP_VERSION = 'v09_2026-12-10.2';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1441,7 +1442,7 @@ function renderMaint(){
   $('maint-tire').innerHTML = ts.length ? `<div class="card-title" style="margin-top:10px;">タイヤ（走行距離）</div><div class="tire-grid">` + ts.map(t=>{
     const d = dotDate(t.dot);
     const per = d ? `${t.dot.slice(2)}年${+t.dot.slice(0,2)}週製・${monthsBetween(d, todayStr())}` : `${t.first.slice(0,7).replace('-','/')}〜・${monthsBetween(t.first, todayStr())}`;
-    return `<span>${esc(t.name)}${t.on?' <span class="badge plan">装着中</span>':''}</span><span class="km">${fmt(Math.round(t.km))} km</span><span class="muted">${per}</span>`;
+    return `<span><span>${esc(t.name)}${t.on?' <span class="badge plan">装着中</span>':''}</span>${t.brand?`<span class="brand">${esc(t.brand)}</span>`:''}</span><span class="km">${fmt(Math.round(t.km))} km</span><span class="muted">${per}</span>`;
   }).join('') + '</div>' : '';
   const used = [...new Set(maintEntries(true).map(m=>m.category))];
   const cats = D.maintCats.filter(c=>used.includes(c)).concat(used.filter(c=>!D.maintCats.includes(c)));
@@ -1491,8 +1492,9 @@ function openMaintSheet(id){
     ${m ? '' : '<div id="m-copy"></div>'}
     <div class="fld"><label>内容</label><input type="text" id="m-title" value="${esc(v.title)}" placeholder="例：0W-20 4L、ガラスコーティング"></div>
     <div class="fld" id="m-tire-fld"><label>装着したタイヤ（任意）</label><input type="text" id="m-tire" value="${esc(v.tireSet||'')}" placeholder="例：夏タイヤ、冬タイヤ" list="m-tire-list">${suggestHtml('m-tire', tireSetNames())}
-      <div style="margin-top:8px;"><label>製造番号（任意・下4桁）</label><input type="text" inputmode="numeric" maxlength="4" id="m-dot" data-nofmt="1" value="${esc(v.tireDot||'')}" placeholder="例：2225（2025年22週）"></div>
-      <div class="hint">セット名と ODO でセットごとの走行距離を集計します。製造番号はタイヤ側面の4桁で、新しいタイヤにしたときに入れます。納車時のタイヤは納車日に0円で記録します</div></div>
+      <div style="margin-top:8px;"><label>メーカー・銘柄（任意）</label><input type="text" id="m-brand" value="${esc(v.tireBrand||'')}" placeholder="例：ブリヂストン VRX3" list="m-brand-list">${suggestHtml('m-brand', [...new Set(V.maint.filter(m=>m.tireBrand).sort(byDateDesc).map(m=>m.tireBrand))])}</div>
+      <div class="fld-row" style="margin-top:8px;margin-bottom:0;"><div class="fld" style="margin-bottom:0;"><label>製造番号（任意・下4桁）</label><input type="text" inputmode="numeric" maxlength="4" id="m-dot" data-nofmt="1" value="${esc(v.tireDot||'')}" placeholder="例：2225"></div><div class="fld" style="margin-bottom:0;"></div></div>
+      <div class="hint">セット名と ODO でセットごとの走行距離を集計します。製造番号はタイヤ側面の4桁（例：2225＝2025年22週）。納車時のタイヤは納車日に0円で記録します</div></div>
     <div class="fld-row">
       <div class="fld"><label>費用（円）</label><input type="text" inputmode="numeric" id="m-cost" value="${esc(v.cost)}"></div>
       <div class="fld"><label>ODO（km）</label><input type="text" inputmode="decimal" id="m-odo" value="${esc(v.odo)}"></div>
@@ -1517,6 +1519,7 @@ function openMaintSheet(id){
     if($('m-planned').checked){ rec.planned = true; rec.time = $('m-time').value; }
     if($('m-tire').value.trim()) rec.tireSet = $('m-tire').value.trim();
     if(/^\d{4}$/.test($('m-dot').value.trim())) rec.tireDot = $('m-dot').value.trim();
+    if($('m-brand').value.trim()) rec.tireBrand = $('m-brand').value.trim();
     if(!rec.date) return '日付を入力してください';
     if(!okAfterRelease(rec.date)) return '保存をやめました';
     // 内訳（金額か内容のある行のみ）。別区分の整備・作業は、次回予定を前回と同じ間隔で入れる（既存の行は保持）
@@ -1582,6 +1585,7 @@ function tireStats(){
     if(m.tireDot && out[m.tireSet]?.dot && out[m.tireSet].dot!==m.tireDot) delete out[m.tireSet];
     const t = out[m.tireSet] ||= {name:m.tireSet, km:0, first:m.date, last:m.date, on:false, dot:''};
     if(m.tireDot) t.dot = m.tireDot;
+    if(m.tireBrand) t.brand = m.tireBrand;
     t.km += Math.max(0, end - num(m.odo)); t.last = m.date;
   });
   if(recs.length) out[recs[recs.length-1].tireSet].on = true;
@@ -2062,7 +2066,7 @@ function buildSample(){
     const o = odoOn(ds);
     const ts = /冬タイヤに交換/.test(title) ? '冬タイヤ' : /夏タイヤに交換|納車時のタイヤ/.test(title) ? '夏タイヤ' : '';
     const dot = title==='納車時のタイヤ' ? '48'+String(Y0-1).slice(2) : ds===at(Y0,11,20) ? '38'+String(Y0).slice(2) : '';
-    d.maint.push({id:uid(), date:ds, odo:o, category:cat, title, cost, shop, memo, nextDate:nd, nextOdo:nk?String(+o+nk):'', ...(ts?{tireSet:ts}:{}), ...(dot?{tireDot:dot}:{})});
+    d.maint.push({id:uid(), date:ds, odo:o, category:cat, title, cost, shop, memo, nextDate:nd, nextOdo:nk?String(+o+nk):'', ...(ts?{tireSet:ts}:{}), ...(dot?{tireDot:dot, tireBrand:title==='納車時のタイヤ'?'新車装着タイヤ':'PBスタッドレス'}:{})});
   });
   // 予約（予定）の例: 10日後にディーラーでオイル交換
   const pd = new Date(); pd.setDate(pd.getDate()+10);
