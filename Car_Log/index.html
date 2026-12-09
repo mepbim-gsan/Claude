@@ -486,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.5';
+const APP_VERSION = 'v09_2026-12-10.6';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1490,7 +1490,7 @@ function openMaintSheet(id){
     ${m ? '' : '<div id="m-copy"></div>'}
     <div class="fld"><label>内容</label><input type="text" id="m-title" value="${esc(v.title)}" placeholder="例：0W-20 4L、ガラスコーティング"></div>
     <div class="fld" id="m-tire-fld"><label>装着</label>
-      <div class="chips" id="m-tire" style="margin:0;">${['夏','冬','なし'].map(x=>`<button type="button" class="chip ${tireOf(v).season===x?'active':''}" data-v="${x}">${x==='なし'?'外す':x+'タイヤ'}</button>`).join('')}</div>
+      <div class="chips" id="m-tire" style="margin:0;">${['夏','冬'].map(x=>`<button type="button" class="chip ${tireOf(v).season===x?'active':''}" data-v="${x}">${x}タイヤ</button>`).join('')}</div>
       <div id="m-tnew-wrap"><label class="check" style="margin:8px 0 0;"><input type="checkbox" id="m-tnew" ${tireOf(v).isNew?'checked':''}>新しいタイヤ（購入）</label>
       <div id="m-tnew-fld">
         <div style="margin-top:8px;"><label>メーカー・銘柄</label><input type="text" id="m-brand" value="${esc(v.tireBrand||'')}" placeholder="例：ブリヂストン VRX3"></div>
