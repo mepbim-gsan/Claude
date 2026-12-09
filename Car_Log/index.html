@@ -486,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.7';
+const APP_VERSION = 'v09_2026-12-10.8';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1457,7 +1457,11 @@ function renderMaint(){
       }).join('')}</div>` : '';
     // 区分で絞り込み中は前回（1つ古い記録）からの間隔
     let iv = '';
-    if(state.maintFilter!=='all' && !m.planned){
+    // タイヤの装着記録は、装着した日から次の履き替えまで（最新は今日まで）の期間と走行距離
+    const seg = state.maintFilter==='タイヤ' && !m.planned ? tireSeg(m) : null;
+    if(seg){
+      iv = `<div class="r-int">${seg.on?'装着から':'使用'} ${seg.dur}${seg.km!=null?` / ${fmt(seg.km)} km`:''}${seg.on?'（装着中）':''}</div>`;
+    }else if(state.maintFilter!=='all' && !m.planned){
       const p = done[done.indexOf(m)+1];
       if(p){
         const km = num(m.odo)!=null && num(p.odo)!=null ? ` / ${fmt(num(m.odo)-num(p.odo))} km` : '';
@@ -1621,6 +1625,15 @@ function tireStats(){
   if(last && now[tireOf(last).season]) now[tireOf(last).season].on = true;
   const order = {'夏':0,'冬':1};
   return {now: Object.values(now).sort((a,b)=>order[a.season]-order[b.season]), past: all.filter(t=>t.endDate).sort((a,b)=>a.endDate<b.endDate?1:-1)};
+}
+// 1件の装着記録の使用期間・距離（次の装着記録まで、なければ今日・現在のODOまで）
+function tireSeg(m){
+  if(!tireOf(m).season || tireOf(m).season==='なし') return null;
+  const recs = V.maint.filter(x=>!x.planned && tireOf(x).season).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(num(a.odo)||0)-(num(b.odo)||0));
+  const nx = recs[recs.indexOf(m)+1], cur = currentOdo();
+  const endOdo = nx ? num(nx.odo) : cur?.odo;
+  const km = num(m.odo)!=null && endOdo!=null ? Math.max(0, endOdo - num(m.odo)) : null;
+  return {on:!nx, dur: monthsBetween(m.date, nx ? nx.date : todayStr()), km};
 }
 function tireHtml(){
   const {now, past} = tireStats(), i = V.info;
