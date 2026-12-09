@@ -121,9 +121,12 @@ button{font-family:inherit;}
 .tire-grid>span{padding:6px 0 6px 8px;border-top:1px solid var(--border);white-space:nowrap;display:flex;align-items:center;}
 .tire-grid .badge{font-size:10px;padding:0 4px;margin-left:4px;}
 .tire-grid .km{justify-content:flex-end;font-weight:700;}
-.tire-grid>span:nth-child(3n+1){padding-left:0;flex-direction:column;align-items:flex-start;justify-content:center;}
+.tire-grid>.nm{padding-left:0;flex-direction:column;align-items:flex-start;justify-content:center;}
 .tire-grid .brand{font-size:11px;color:var(--text3);max-width:100%;overflow:hidden;text-overflow:ellipsis;}
 .tire-grid .muted{font-size:12px;}
+.tire-grid .per2{flex-direction:column;align-items:flex-end;justify-content:center;}
+.tire-grid .past{opacity:.7;}
+.tire-grid>.tire-past-h{grid-column:1/-1;justify-content:space-between;font-size:13px;color:var(--text2);padding-left:0;cursor:pointer;}
 .sub-line{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer;}
 .sub-line .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .badge.plan{color:var(--accent);border-color:var(--accent);}
@@ -483,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.2';
+const APP_VERSION = 'v09_2026-12-10.3';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1437,18 +1440,13 @@ function renderMaint(){
       kpi('件数', list.length, '件') +
       kpi('前回', shortDate(done[0]), '', sinceKm(done[0]));
   }
-  const ts = state.maintFilter==='タイヤ' ? tireStats() : [];
-  // 期間は製造（DOT 下4桁＝週・年）があれば製造から、なければ使用開始から
-  $('maint-tire').innerHTML = ts.length ? `<div class="card-title" style="margin-top:10px;">タイヤ（走行距離）</div><div class="tire-grid">` + ts.map(t=>{
-    const d = dotDate(t.dot);
-    const per = d ? `${t.dot.slice(2)}年${+t.dot.slice(0,2)}週製・${monthsBetween(d, todayStr())}` : `${t.first.slice(0,7).replace('-','/')}〜・${monthsBetween(t.first, todayStr())}`;
-    return `<span><span>${esc(t.name)}${t.on?' <span class="badge plan">装着中</span>':''}</span>${t.brand?`<span class="brand">${esc(t.brand)}</span>`:''}</span><span class="km">${fmt(Math.round(t.km))} km</span><span class="muted">${per}</span>`;
-  }).join('') + '</div>' : '';
+  // タイヤで絞り込み中: 今のタイヤ（夏・冬）と過去のタイヤ
+  $('maint-tire').innerHTML = state.maintFilter==='タイヤ' ? tireHtml() : '';
   const used = [...new Set(maintEntries(true).map(m=>m.category))];
   const cats = D.maintCats.filter(c=>used.includes(c)).concat(used.filter(c=>!D.maintCats.includes(c)));
   $('maint-filter').innerHTML = chipsHtml(cats, state.maintFilter, 'maintFilter');
   $('maint-list').innerHTML = groupedList(hist, m=>{
-    const sub = [m.planned && m.time ? m.time : '', m.virtual?`${m.memo}（内訳）`:'', num(m.odo)!=null?`ODO ${fmt(num(m.odo))}`:'', m.shop, m.nextDate||num(m.nextOdo)!=null?'次回予定あり':''].filter(Boolean).join(' · ');
+    const sub = [m.planned && m.time ? m.time : '', tireOf(m).season ? (tireOf(m).season==='なし' ? 'タイヤ取り外し' : `${tireOf(m).season}タイヤ装着${tireOf(m).isNew?'（新品）':''}`) : '', m.virtual?`${m.memo}（内訳）`:'', num(m.odo)!=null?`ODO ${fmt(num(m.odo))}`:'', m.shop, m.nextDate||num(m.nextOdo)!=null?'次回予定あり':''].filter(Boolean).join(' · ');
     // 「すべて」で内訳がある記録は、税・保険料・整備作業の合計と区分名を要約表示
     const bd = isAll && (m.items||[]).length ? `<div class="bd-list">${[['legal','税・保険料'],['work','整備・作業']].map(([g,n])=>{
         const its = m.items.filter(i=>i.group===g); if(!its.length) return '';
@@ -1491,10 +1489,15 @@ function openMaintSheet(id){
     </div>
     ${m ? '' : '<div id="m-copy"></div>'}
     <div class="fld"><label>内容</label><input type="text" id="m-title" value="${esc(v.title)}" placeholder="例：0W-20 4L、ガラスコーティング"></div>
-    <div class="fld" id="m-tire-fld"><label>装着したタイヤ（任意）</label><input type="text" id="m-tire" value="${esc(v.tireSet||'')}" placeholder="例：夏タイヤ、冬タイヤ" list="m-tire-list">${suggestHtml('m-tire', tireSetNames())}
-      <div style="margin-top:8px;"><label>メーカー・銘柄（任意）</label><input type="text" id="m-brand" value="${esc(v.tireBrand||'')}" placeholder="例：ブリヂストン VRX3" list="m-brand-list">${suggestHtml('m-brand', [...new Set(V.maint.filter(m=>m.tireBrand).sort(byDateDesc).map(m=>m.tireBrand))])}</div>
-      <div class="fld-row" style="margin-top:8px;margin-bottom:0;"><div class="fld" style="margin-bottom:0;"><label>製造番号（任意・下4桁）</label><input type="text" inputmode="numeric" maxlength="4" id="m-dot" data-nofmt="1" value="${esc(v.tireDot||'')}" placeholder="例：2225"></div><div class="fld" style="margin-bottom:0;"></div></div>
-      <div class="hint">セット名と ODO でセットごとの走行距離を集計します。製造番号はタイヤ側面の4桁（例：2225＝2025年22週）。納車時のタイヤは納車日に0円で記録します</div></div>
+    <div class="fld" id="m-tire-fld"><label>装着</label>
+      <div class="chips" id="m-tire" style="margin:0;">${['夏','冬','なし'].map(x=>`<button type="button" class="chip ${tireOf(v).season===x?'active':''}" data-v="${x}">${x==='なし'?'外す':x+'タイヤ'}</button>`).join('')}</div>
+      <div id="m-tnew-wrap"><label class="check" style="margin:8px 0 0;"><input type="checkbox" id="m-tnew" ${tireOf(v).isNew?'checked':''}>新しいタイヤ（購入）</label>
+      <div id="m-tnew-fld">
+        <div style="margin-top:8px;"><label>メーカー・銘柄</label><input type="text" id="m-brand" value="${esc(v.tireBrand||'')}" placeholder="例：ブリヂストン VRX3"></div>
+        <div class="fld-row" style="margin:8px 0 0;"><div class="fld" style="margin-bottom:0;"><label>製造番号（下4桁）</label><input type="text" inputmode="numeric" maxlength="4" id="m-dot" data-nofmt="1" value="${esc(v.tireDot||'')}" placeholder="例：2225"></div><div class="fld" style="margin-bottom:0;"></div></div>
+        <div class="hint">購入金額は費用に入れます。製造番号はタイヤ側面の4桁（例：2225＝2025年22週）</div>
+      </div></div>
+      <div class="hint">履き替えのたびに ODO と一緒に記録すると、タイヤごとの走行距離を集計します</div></div>
     <div class="fld-row">
       <div class="fld"><label>費用（円）</label><input type="text" inputmode="numeric" id="m-cost" value="${esc(v.cost)}"></div>
       <div class="fld"><label>ODO（km）</label><input type="text" inputmode="decimal" id="m-odo" value="${esc(v.odo)}"></div>
@@ -1517,9 +1520,15 @@ function openMaintSheet(id){
     const rec = {id:m?.id||uid(), date:$('m-date').value, category:$('m-cat').value, title:$('m-title').value.trim(), cost:$('m-cost').value.trim(),
       odo:$('m-odo').value.trim(), shop:$('m-shop').value.trim(), memo:$('m-memo').value.trim(), nextDate:$('m-ndate').value, nextOdo:$('m-nodo').value.trim()};
     if($('m-planned').checked){ rec.planned = true; rec.time = $('m-time').value; }
-    if($('m-tire').value.trim()) rec.tireSet = $('m-tire').value.trim();
-    if(/^\d{4}$/.test($('m-dot').value.trim())) rec.tireDot = $('m-dot').value.trim();
-    if($('m-brand').value.trim()) rec.tireBrand = $('m-brand').value.trim();
+    const tsel = document.querySelector('#m-tire .chip.active')?.dataset.v;
+    if(tsel && $('m-tire-fld').style.display!=='none'){
+      rec.tire = tsel;
+      if(tsel!=='なし' && $('m-tnew').checked){
+        rec.tireNew = true;
+        if($('m-brand').value.trim()) rec.tireBrand = $('m-brand').value.trim();
+        if(/^\d{4}$/.test($('m-dot').value.trim())) rec.tireDot = $('m-dot').value.trim();
+      }
+    }
     if(!rec.date) return '日付を入力してください';
     if(!okAfterRelease(rec.date)) return '保存をやめました';
     // 内訳（金額か内容のある行のみ）。別区分の整備・作業は、次回予定を前回と同じ間隔で入れる（既存の行は保持）
@@ -1550,7 +1559,14 @@ function openMaintSheet(id){
     }
   };
   $('m-cat').addEventListener('change', prefill); prefill();
-  const tireFld = () => { $('m-tire-fld').style.display = $('m-cat').value==='タイヤ' || $('m-tire').value ? '' : 'none'; };
+  const tireFld = () => {
+    const sel = document.querySelector('#m-tire .chip.active')?.dataset.v;
+    $('m-tire-fld').style.display = $('m-cat').value==='タイヤ' || sel ? '' : 'none';
+    $('m-tnew-wrap').style.display = sel && sel!=='なし' ? '' : 'none';
+    $('m-tnew-fld').style.display = $('m-tnew').checked ? '' : 'none';
+  };
+  document.querySelectorAll('#m-tire .chip').forEach(b=>b.onclick=()=>{ const on=!b.classList.contains('active'); document.querySelectorAll('#m-tire .chip').forEach(x=>x.classList.remove('active')); b.classList.toggle('active', on); tireFld(); });
+  $('m-tnew').addEventListener('change', tireFld);
   $('m-cat').addEventListener('change', tireFld); tireFld();
   calcItems();
   // 新規: 同じ区分の前回の記録があれば「前回と同じ」を1つだけ表示（内容・費用・店舗・メモ・内訳を写し、次回予定は前回と同じ間隔）
@@ -1574,26 +1590,54 @@ function openMaintSheet(id){
   }
 }
 // ---------- 内訳 ----------
-// ---------- タイヤセット ----------
-// 装着したセットのある記録を日付順に並べ、次の装着（なければ現在のODO）までをそのセットの走行距離とする
-// 同じセット名で製造番号が変わったら新しいタイヤとして数え直す
-function tireStats(){
-  const recs = V.maint.filter(m=>!m.planned && m.tireSet && num(m.odo)!=null).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:num(a.odo)-num(b.odo));
-  const cur = currentOdo(), out = {};
-  recs.forEach((m,i)=>{
-    const end = recs[i+1] ? num(recs[i+1].odo) : (cur ? cur.odo : num(m.odo));
-    if(m.tireDot && out[m.tireSet]?.dot && out[m.tireSet].dot!==m.tireDot) delete out[m.tireSet];
-    const t = out[m.tireSet] ||= {name:m.tireSet, km:0, first:m.date, last:m.date, on:false, dot:''};
-    if(m.tireDot) t.dot = m.tireDot;
-    if(m.tireBrand) t.brand = m.tireBrand;
-    t.km += Math.max(0, end - num(m.odo)); t.last = m.date;
-  });
-  if(recs.length) out[recs[recs.length-1].tireSet].on = true;
-  return Object.values(out).sort((a,b)=>b.on-a.on || (a.first<b.first?-1:1));
+// ---------- タイヤ ----------
+// メンテ記録の装着（夏・冬・なし）と新しいタイヤ。旧形式 tireSet（自由入力名）も読み替える
+function tireOf(m){
+  const season = m.tire || (m.tireSet ? (/冬|スタッドレス/.test(m.tireSet) ? '冬' : '夏') : '');
+  return {season, isNew: !!(m.tireNew || (m.tireSet && (m.tireDot || m.tireBrand)))};
 }
-function tireSetNames(){
-  const n = [...new Set(V.maint.filter(m=>m.tireSet).sort(byDateDesc).map(m=>m.tireSet))];
-  return n.length ? n : ['夏タイヤ','冬タイヤ'];
+// 装着の記録を日付順に並べ、次の装着の記録（最後は現在のODO）までをそのタイヤの走行距離とする
+// 同じ季節で「新しいタイヤ」を記録すると、前のタイヤは過去のタイヤになる
+function tireStats(){
+  const recs = V.maint.filter(m=>!m.planned && tireOf(m).season && num(m.odo)!=null).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:num(a.odo)-num(b.odo));
+  const cur = currentOdo(), all = [], now = {};
+  recs.forEach((m,i)=>{
+    const {season, isNew} = tireOf(m);
+    const end = recs[i+1] ? num(recs[i+1].odo) : (cur ? cur.odo : num(m.odo));
+    if(season==='なし') return;
+    if(isNew || !now[season]){
+      if(now[season]) now[season].endDate = m.date;
+      now[season] = {season, brand:'', dot:'', price:0, km:0, first:m.date, endDate:'', on:false};
+      all.push(now[season]);
+    }
+    const t = now[season];
+    if(isNew){ t.brand = m.tireBrand||''; t.dot = m.tireDot||''; t.price = num(m.cost)||0; }
+    t.km += Math.max(0, end - num(m.odo));
+  });
+  const last = recs[recs.length-1];
+  if(last && now[tireOf(last).season]) now[tireOf(last).season].on = true;
+  const order = {'夏':0,'冬':1};
+  return {now: Object.values(now).sort((a,b)=>order[a.season]-order[b.season]), past: all.filter(t=>t.endDate).sort((a,b)=>a.endDate<b.endDate?1:-1)};
+}
+function tireHtml(){
+  const {now, past} = tireStats(), i = V.info;
+  const ym = d => d.slice(0,7).replace('-','/');
+  const name = (t,c='') => `<span class="nm ${c}"><span>${t.season}タイヤ${t.on?' <span class="badge plan">装着中</span>':''}</span>${t.brand?`<span class="brand">${esc(t.brand)}</span>`:''}</span>`;
+  const spec = [i.tireSize, i.wheel].filter(Boolean).join('｜');
+  let h = `<div class="card-title" style="margin-top:10px;">タイヤ</div>${spec?`<div class="muted" style="font-size:12px;margin:-4px 0 4px;">${esc(spec)}</div>`:''}`;
+  if(!now.length) return h + '<div class="muted" style="font-size:12px;">タイヤの記録で「装着」を選ぶと、タイヤごとの走行距離を表示します</div>';
+  // 今のタイヤ: 期間は製造番号があれば製造から、なければ使用開始から
+  h += '<div class="tire-grid">' + now.map(t=>{
+    const d = dotDate(t.dot);
+    const per = d ? `${t.dot.slice(2)}年${+t.dot.slice(0,2)}週製・${monthsBetween(d, todayStr())}` : `${ym(t.first)}〜・${monthsBetween(t.first, todayStr())}`;
+    return name(t) + `<span class="km">${fmt(Math.round(t.km))} km</span><span class="muted">${per}</span>`;
+  }).join('');
+  // 過去のタイヤ（同じ列に揃えるため同じ grid 内に）
+  if(past.length){
+    h += `<span class="tire-past-h" onclick="state.tirePast=!state.tirePast;renderMaint()">過去のタイヤ ${past.length}件 <span>${state.tirePast?'▴':'›'}</span></span>`;
+    if(state.tirePast) h += past.map(t=>name(t,'past') + `<span class="km past">${fmt(Math.round(t.km))} km</span><span class="muted per2 past"><span>${ym(t.first)}〜${ym(t.endDate)}</span>${t.price?`<span>${yen(t.price)}</span>`:''}</span>`).join('');
+  }
+  return h + '</div>';
 }
 // 製造番号（週2桁＋年2桁）→ その週の月曜付近の日付
 function dotDate(dot){
@@ -1909,6 +1953,10 @@ function openVehicleSheet(isNew){
       <div class="fld"><label>油種</label><select id="v-fuel">${FUEL_TYPES.map(t=>`<option ${t===v.fuelType?'selected':''}>${t}</option>`).join('')}</select></div>
       <div class="fld"><label>タンク容量（L）</label><input type="text" inputmode="decimal" id="v-tank" value="${esc(v.tankCapacity)}"></div>
     </div>
+    <div class="fld-row">
+      <div class="fld"><label>タイヤサイズ</label><input type="text" id="v-tsize" value="${esc(v.tireSize||'')}" placeholder="例：215/60R17"></div>
+      <div class="fld"><label>ホイール</label><input type="text" id="v-wheel" value="${esc(v.wheel||'')}" placeholder="例：17×7J +40 5H/114.3"></div>
+    </div>
     <div class="fld"><label>車検満了日</label><input type="date" id="v-insp" data-opt value="${esc(v.inspDue||'')}"><div class="hint">車検証の「有効期間の満了する日」。未入力の新車は納車日から推定してホームに表示します。車検を記録して次回予定日を入れると自動で更新されます</div></div>
     <div class="fld"><label>車の色（アイコン）</label><div class="swatches" id="v-colors">${CAR_COLORS.map(([n,c])=>`<div class="swatch ${c===(v.color||CAR_COLORS[0][1])?'active':''}" data-color="${c}" onclick="document.querySelectorAll('#v-colors .swatch').forEach(e=>e.classList.toggle('active', e===this))">${carIco(c,18)}${n}</div>`).join('')}</div>
       <div class="hint">iPhone のホーム画面アイコンは、追加した時点の色になります（変更後は追加し直し）。Android のホーム画面アイコンは変わりません</div></div>
@@ -1930,7 +1978,7 @@ function openVehicleSheet(isNew){
       </div></div>`}
   `, () => {
     const info = {name:$('v-name').value.trim(), model:$('v-model').value.trim(), year:$('v-year').value.trim(), purchaseDate:$('v-pdate').value,
-      initialOdo:$('v-iodo').value.trim(), fuelType:$('v-fuel').value, tankCapacity:$('v-tank').value.trim(), inspDue:$('v-insp').value,
+      initialOdo:$('v-iodo').value.trim(), fuelType:$('v-fuel').value, tankCapacity:$('v-tank').value.trim(), inspDue:$('v-insp').value, tireSize:$('v-tsize').value.trim(), wheel:$('v-wheel').value.trim(),
       color:(document.querySelector('#v-colors .swatch.active')||{}).dataset?.color || CAR_COLORS[0][1]};
     if(!info.name) return '車両名を入力してください';
     if(!isNew){
@@ -2048,12 +2096,12 @@ function buildSample(){
   }
   // 季節・消耗品・カスタム・修理
   for(let yy=Y0; yy<=y; yy++){
-    M.push([at(yy,11,20),'タイヤ','冬タイヤに交換','4400','カー用品店','',0,'']);
-    M.push([at(yy+1,4,2),'タイヤ','夏タイヤに交換','4400','カー用品店','',0,'']);
+    // 1年目の冬は冬タイヤを購入して装着、4年目の春は夏タイヤを新品に（案1: 購入は装着の記録に含める）
+    M.push(yy===Y0 ? [at(yy,11,20),'タイヤ','冬タイヤ購入（スタッドレス・ホイール付）','98000','カー用品店','',0,''] : [at(yy,11,20),'タイヤ','冬タイヤに交換','4400','カー用品店','',0,'']);
+    M.push(yy+1===Y0+3 ? [at(yy+1,4,2),'タイヤ','夏タイヤ新品に交換','72000','カー用品店','',0,''] : [at(yy+1,4,2),'タイヤ','夏タイヤに交換','4400','カー用品店','',0,'']);
     M.push([at(yy,6,20),'消耗品','ワイパーゴム交換','2800','カー用品店','',0,'']);
     if(yy>Y0) M.push([at(yy,5,10),'コーティング','メンテナンス','11000','専門店', at(yy+1,5,10),0,'']);
   }
-  M.push([at(Y0,11,10),'タイヤ','冬タイヤ購入（スタッドレス・ホイール付）','98000','カー用品店','',0,'']);
   M.push([at(Y0,4,10),'タイヤ','納車時のタイヤ','0','ディーラー','',0,'']);
   M.push([at(Y0+1,6,1),'カスタム','ドラレコ取付','38000','カー用品店','',0,'']);
   M.push([at(Y0+2,9,12),'修理','バンパー擦り傷補修','27500','板金工場','',0,'駐車場で擦った']);
@@ -2064,9 +2112,11 @@ function buildSample(){
   M.push([at(Y0+3,10,1),'その他','洗車用シャンプー・クロス','2480','カー用品店','',0,'']);
   M.filter(m=>m[0]<=today).forEach(([ds,cat,title,cost,shop,nd,nk,memo])=>{
     const o = odoOn(ds);
-    const ts = /冬タイヤに交換/.test(title) ? '冬タイヤ' : /夏タイヤに交換|納車時のタイヤ/.test(title) ? '夏タイヤ' : '';
-    const dot = title==='納車時のタイヤ' ? '48'+String(Y0-1).slice(2) : ds===at(Y0,11,20) ? '38'+String(Y0).slice(2) : '';
-    d.maint.push({id:uid(), date:ds, odo:o, category:cat, title, cost, shop, memo, nextDate:nd, nextOdo:nk?String(+o+nk):'', ...(ts?{tireSet:ts}:{}), ...(dot?{tireDot:dot, tireBrand:title==='納車時のタイヤ'?'新車装着タイヤ':'PBスタッドレス'}:{})});
+    const tire = /冬タイヤ/.test(title) ? '冬' : /夏タイヤ|納車時のタイヤ/.test(title) ? '夏' : '';
+    const tn = title==='納車時のタイヤ' ? {tireNew:true, tireBrand:'新車装着タイヤ', tireDot:'48'+String(Y0-1).slice(2)}
+      : /冬タイヤ購入/.test(title) ? {tireNew:true, tireBrand:'PBスタッドレス', tireDot:'38'+String(Y0).slice(2)}
+      : /夏タイヤ新品/.test(title) ? {tireNew:true, tireBrand:'エコタイヤ', tireDot:'12'+String(Y0+3).slice(2)} : {};
+    d.maint.push({id:uid(), date:ds, odo:o, category:cat, title, cost, shop, memo, nextDate:nd, nextOdo:nk?String(+o+nk):'', ...(tire?{tire, ...tn}:{})});
   });
   // 予約（予定）の例: 10日後にディーラーでオイル交換
   const pd = new Date(); pd.setDate(pd.getDate()+10);
