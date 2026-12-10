@@ -486,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.8';
+const APP_VERSION = 'v09_2026-12-10.9';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -2220,6 +2220,7 @@ function addClearButtons(root){
   });
 }
 function openSheet(title, body, onSave, onDelete){
+  draftCtx = null;
   $('sh-title').textContent = title;
   $('sh-body').innerHTML = body;
   numInputs().forEach(fmtNumInput);
@@ -2241,7 +2242,40 @@ function openSheet(title, body, onSave, onDelete){
   $('sheet').classList.add('show'); $('sheet-bg').classList.add('show');
   $('sh-body').scrollTop = 0;
 }
-function closeSheet(){ $('sheet').classList.remove('show'); $('sheet-bg').classList.remove('show'); }
+function closeSheet(){ $('sheet').classList.remove('show'); $('sheet-bg').classList.remove('show'); draftCtx = null; draftClear(); }
+// ---------- 書きかけの保持 ----------
+// アプリ切り替え中に OS がページを終了しても、再読み込み後に同じ入力画面と入力内容へ黙って戻す
+const DRAFT_KEY = 'carlog-draft';
+let draftCtx = null;   // 開いている入力画面 {fn, args}
+const draftClear = () => { try{ localStorage.removeItem(DRAFT_KEY); }catch{} };
+function draftSave(){
+  if(!draftCtx || !$('sheet').classList.contains('show')) return;
+  const vals = {}, checks = {};
+  $('sh-body').querySelectorAll('input[id], select[id], textarea[id]').forEach(el=>{ if(el.type==='checkbox') checks[el.id] = el.checked; else vals[el.id] = el.value; });
+  const d = {...draftCtx, vid:D.curId, page:state.page, maintFilter:state.maintFilter, costFilter:state.costFilter, ts:Date.now(), vals, checks,
+    items: $('m-legal') ? readItemRows() : null, tire: document.querySelector('#m-tire .chip.active')?.dataset.v || '',
+    color: document.querySelector('#v-colors .swatch.active')?.dataset.color || '', scroll: $('sh-body').scrollTop};
+  try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); }catch{}
+}
+function draftRestore(){
+  let d; try{ d = JSON.parse(localStorage.getItem(DRAFT_KEY)||'null'); }catch{}
+  if(!d || Date.now()-d.ts > 12*3600e3 || typeof window[d.fn]!=='function') return draftClear();
+  if(d.vid && d.vid!==D.curId && D.vehicles.some(v=>v.id===d.vid)){ D.curId = d.vid; syncV(); }
+  state.maintFilter = d.maintFilter||state.maintFilter; state.costFilter = d.costFilter||state.costFilter;
+  showPage(d.page||'home');
+  window[d.fn](...(d.args||[]));
+  const body = $('sh-body'), fire = (el,t) => el.dispatchEvent(new Event(t,{bubbles:true}));
+  // 区分などの選択を先に（連動して欄が切り替わる）、内訳の行、その他の入力、チェックの順に戻す
+  Object.entries(d.vals).forEach(([id,v])=>{ const el = body.querySelector('select#'+CSS.escape(id)); if(el && el.value!==v){ el.value = v; fire(el,'change'); } });
+  if(d.items){ body.querySelectorAll('.bd-item').forEach(r=>r.remove()); d.items.forEach(it=>addItemRow(it.group, it)); }
+  Object.entries(d.vals).forEach(([id,v])=>{ const el = body.querySelector('input#'+CSS.escape(id)+', textarea#'+CSS.escape(id)); if(el && el.value!==v){ el.value = v; fire(el,'input'); fire(el,'change'); } });
+  Object.entries(d.checks).forEach(([id,v])=>{ const el = $(id); if(el && el.checked!==v){ el.checked = v; fire(el,'change'); } });
+  if(d.tire!==undefined) document.querySelectorAll('#m-tire .chip').forEach(b=>{ if(b.classList.contains('active') !== (b.dataset.v===d.tire)) b.click(); });
+  if(d.color) document.querySelectorAll('#v-colors .swatch').forEach(e=>e.classList.toggle('active', e.dataset.color===d.color));
+  if($('m-legal')) calcItems();
+  numInputs().forEach(fmtNumInput);
+  setTimeout(()=>{ body.scrollTop = d.scroll||0; }, 50);
+}
 function upsert(arr, rec){ const i = arr.findIndex(x=>x.id===rec.id); if(i>=0) arr[i]=rec; else arr.push(rec); }
 function remove(arr, id){ const i = arr.findIndex(x=>x.id===id); if(i>=0) arr.splice(i,1); }
 
@@ -2277,6 +2311,17 @@ const setHdrH = () => document.documentElement.style.setProperty('--hdr-h', $('h
 setHdrH();
 let _rz; window.addEventListener('resize', ()=>{ clearTimeout(_rz); _rz=setTimeout(()=>{ setHdrH(); render(); },200); });
 showPage('home');
+// 入力画面を開く関数を包み、どの画面を開いているかを記録（書きかけの復元用）
+['openFuelSheet','openOdoSheet','openMaintSheet','openSubSheet','openCostSheet','openVehicleSheet','openInitSheet'].forEach(fn=>{
+  const f = window[fn];
+  window[fn] = function(...args){ const r = f.apply(this, args); if($('sheet').classList.contains('show')) draftCtx = {fn, args:args.filter(a=>a!==undefined && !(a instanceof Event))}; return r; };
+});
+$('sh-body').addEventListener('input', draftSave);
+$('sh-body').addEventListener('change', draftSave);
+$('sh-body').addEventListener('click', ()=>setTimeout(draftSave, 0));
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') draftSave(); });
+window.addEventListener('pagehide', draftSave);
+draftRestore();
 </script>
 <script>
 if('serviceWorker' in navigator){
