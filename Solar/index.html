@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!--
   @tool      太陽光ダッシュボード
-  @version   v07_2026-12-12.1
+  @version   v07_2026-12-12.2
   @changelog
+    v07_2026-12-12.2 - 日次・月次・年次の期間切替をタイトルのすぐ右にそろえ、補助操作（日の切替・全期間）は右端に統一。スマホ幅のボタン・文字サイズも3タブ共通に
     v07_2026-12-12.1 - 居住開始日を設定に追加。入居前は発電量（経年劣化診断を含む）のみ集計し、消費・売電・買電・比率・分析は入居後だけで計算。グラフは入居前を空白＋「入居前」表示、表は「—」
     v07_2026-11-16.14 - 表示名を「Solar Log」に変更（ヘッダー・ページタイトル・ログイン画面・ホーム画面アイコン名）。フォルダ・URLは変更なし
-    v07_2026-11-16.13 - 設定画面をCarLogと同じ構成に: クラウド同期（アカウント・ログアウト・Firebase設定は折りたたみ）／表示（テーマ）／データ（粒度・CSV・消去）のカード分け、右上に✕
 -->
 <html lang="ja" data-theme="light">
 <head>
@@ -77,8 +77,6 @@ header{position:sticky;top:0;z-index:100;background:var(--bg2);border-bottom:1px
 .page-bar{position:sticky;top:var(--hdr-h);z-index:40;background:var(--bg);margin:0 -14px 12px;padding:8px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px;}
 .page-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
 .page-title{font-size:18px;font-weight:700;}
-.yr-row{display:grid;grid-template-columns:1fr auto 1fr;}
-.yr-row > :last-child{justify-self:end;}
 .tab-content.active{display:block;}
 
 .sec{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px;}
@@ -101,16 +99,17 @@ header{position:sticky;top:0;z-index:100;background:var(--bg2);border-bottom:1px
 .mlabel{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:14px;font-weight:600;min-width:104px;text-align:center;}
 .mlabel.back{cursor:pointer;white-space:nowrap;color:var(--accent);border-color:var(--accent);}
 .mlabel.back::after{content:' ↺';}
-.heat-row{flex-wrap:nowrap;justify-content:flex-start;}
-.heat-row > .mnav:nth-child(2){margin-right:auto;}
+/* 日次・月次・年次: 期間切替はタイトルのすぐ右、補助操作（日の切替・全期間）は右端 */
+.nav-row{flex-wrap:nowrap;justify-content:flex-start;}
+.nav-row > .mnav:nth-child(2){margin-right:auto;}
 .mnav .dlabel{width:auto;height:auto;font-size:13px;min-width:64px;padding:6px 8px;color:var(--text2);}
 .mnav .dlabel.on{color:var(--sell);border-color:var(--sell);}
 @media(max-width:420px){
-  .heat-row{gap:6px;}
-  .heat-row .page-title{font-size:15px;}
-  .heat-row .mnav{gap:3px;}
-  .heat-row .mnav button{width:28px;height:34px;font-size:16px;}
-  .heat-row .mlabel{min-width:0;padding:6px 6px;font-size:13px;}
+  .nav-row{gap:6px;}
+  .nav-row .page-title{font-size:15px;}
+  .nav-row .mnav{gap:3px;}
+  .nav-row .mnav button{width:28px;height:34px;font-size:16px;}
+  .nav-row .mlabel{min-width:0;padding:6px 6px;font-size:13px;}
   .heat-row .mnav .dlabel{min-width:58px;width:auto;}
   .heat-row .mlabel.back::after{content:none;}
 }
@@ -283,7 +282,7 @@ svg text{font-family:-apple-system,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-
 <div class="tab-content active" id="tab-heat">
   <div class="page-bar">
     <!-- 月と日を1行に。日ラベルは選択中のみ ✕ 付きで、押すと月平均に戻る -->
-    <div class="page-row heat-row">
+    <div class="page-row heat-row nav-row">
       <div class="page-title heat-title">日次</div>
       <div class="mnav">
         <button id="mprev" aria-label="前の月">‹</button>
@@ -357,7 +356,7 @@ svg text{font-family:-apple-system,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-
 
 <!-- 月次タブ -->
 <div class="tab-content" id="tab-monthly">
-  <div class="page-bar"><div class="page-row">
+  <div class="page-bar"><div class="page-row nav-row">
     <div class="page-title">月次</div>
     <div class="mnav" id="mon-nav">
       <button id="monprev" aria-label="前の月">‹</button>
@@ -423,7 +422,7 @@ svg text{font-family:-apple-system,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-
 
 <!-- 年次タブ -->
 <div class="tab-content" id="tab-yearly">
-  <div class="page-bar"><div class="page-row yr-row">
+  <div class="page-bar"><div class="page-row nav-row">
     <div class="page-title">年次</div>
     <div class="mnav" id="yr-nav">
       <button id="yrprev" aria-label="前の年">‹</button>
@@ -682,7 +681,7 @@ svg text{font-family:-apple-system,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-
 </div><!-- #appMain -->
 
 <script>
-const APP_VERSION = 'v07_2026-12-12.1';
+const APP_VERSION = 'v07_2026-12-12.2';
 document.getElementById('app-ver').textContent = APP_VERSION;
 // ================================================================
 // CONSTANTS & STATE
