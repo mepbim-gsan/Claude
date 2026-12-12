@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!--
   @tool      太陽光ダッシュボード
-  @version   v07_2026-11-16.14
+  @version   v07_2026-12-12.1
   @changelog
+    v07_2026-12-12.1 - 居住開始日を設定に追加。入居前は発電量（経年劣化診断を含む）のみ集計し、消費・売電・買電・比率・分析は入居後だけで計算。グラフは入居前を空白＋「入居前」表示、表は「—」
     v07_2026-11-16.14 - 表示名を「Solar Log」に変更（ヘッダー・ページタイトル・ログイン画面・ホーム画面アイコン名）。フォルダ・URLは変更なし
     v07_2026-11-16.13 - 設定画面をCarLogと同じ構成に: クラウド同期（アカウント・ログアウト・Firebase設定は折りたたみ）／表示（テーマ）／データ（粒度・CSV・消去）のカード分け、右上に✕
-    v07_2026-11-16.12 - 年次の年切替（‹ 年 ›）を画面中央に配置
 -->
 <html lang="ja" data-theme="light">
 <head>
@@ -59,6 +59,7 @@ header{position:sticky;top:0;z-index:100;background:var(--bg2);border-bottom:1px
 .set-muted{color:var(--text2);font-size:12px;}
 .set-ellip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .set-select{height:34px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);color:var(--text);font-size:14px;font-family:inherit;}
+.pre-tag{font-size:.6rem;color:var(--text2);font-weight:400;}
 .set-danger{border-color:#ef4444;color:#ef4444;background:transparent;}
 .set-details{margin-top:10px;border-top:1px solid var(--border);padding-top:10px;}
 .set-details summary{cursor:pointer;}
@@ -665,6 +666,10 @@ svg text{font-family:-apple-system,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-
         <div>データ粒度</div>
         <span class="granularity-badge" id="gran-badge">未設定</span>
       </div>
+      <div class="set-row">
+        <div>居住開始日<div class="set-muted">この日より前は発電量のみ集計</div></div>
+        <input type="date" id="set-movein" class="set-select" style="width:150px;">
+      </div>
       <label class="btn btn-primary" style="width:100%;justify-content:center;cursor:pointer;height:34px;margin-top:4px;">
         ▲ CSV アップロード
         <input type="file" id="csv-in" accept=".csv" style="display:none" multiple>
@@ -677,7 +682,7 @@ svg text{font-family:-apple-system,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-
 </div><!-- #appMain -->
 
 <script>
-const APP_VERSION = 'v07_2026-11-16.14';
+const APP_VERSION = 'v07_2026-12-12.1';
 document.getElementById('app-ver').textContent = APP_VERSION;
 // ================================================================
 // CONSTANTS & STATE
@@ -711,6 +716,9 @@ let _aggDirty = true;
 let _aggCache = null;
 let _slotAvgCache = new Map();
 let _resizeTimer = null;
+// 居住開始日（この日より前は発電量のみ集計。消費・売電・買電・比率・分析は除外）
+let MOVE_IN = (()=>{ try{ return localStorage.getItem('solar-move-in')||null; }catch(e){ return null; } })();
+let _fbSaveMoveIn = async () => {};
 
 // Firebase ハンドル（ログイン前はnoop）
 let _fbSignIn  = () => {};
@@ -874,6 +882,34 @@ function parseCSV(text){
 // ================================================================
 // AGGREGATION
 // ================================================================
+const PRE_MSG = '入居前のため表示なし';
+function isPre(dk){ return !!MOVE_IN && dk < MOVE_IN; }
+function lifeDates(dks){ return MOVE_IN ? dks.filter(dk=>dk>=MOVE_IN) : dks; }
+function mDates(dks, m){ return m==='gen' ? dks : lifeDates(dks); }
+function moPre(ym){ return !!MOVE_IN && ym+'-01' < MOVE_IN; }          // 入居月以前（月の途中で入居した月を含む）
+function moAllPre(ym){ return !!MOVE_IN && ym < MOVE_IN.slice(0,7); } // 丸ごと入居前の月
+function yrPre(yr){ return !!MOVE_IN && yr+'-01-01' < MOVE_IN; }
+function moLife(ym){ return _ensureAgg().monthLife[ym] || {gen:0,sell:0,buy:0,con:0,days:0}; }
+function fx(v,d){ return v==null||!isFinite(v) ? '—' : v.toFixed(d); }
+function pc(v){ return v==='—' ? '—' : v+'%'; }
+function preTag(r, partLbl){ return r.pre?' <span class="pre-tag">入居前</span>':r.part?' <span class="pre-tag">'+(partLbl||'入居月')+'</span>':''; }
+// 入居前の範囲を薄く塗り「入居前」と表示
+function preBand(svg, x0, x1, top, h){
+  if(!(x1>x0)) return;
+  svg.append('rect').attr('x',x0).attr('y',top).attr('width',x1-x0).attr('height',h).attr('fill',cv('--text2')).attr('opacity',.07);
+  if(x1-x0>=34) svg.append('text').attr('x',(x0+x1)/2).attr('y',top+14).attr('text-anchor','middle')
+    .attr('fill',cv('--text2')).attr('font-size',10).text('入居前');
+}
+function setMoveIn(v, fromRemote){
+  v = v || null;
+  if(v===MOVE_IN) return;
+  MOVE_IN = v;
+  try{ v ? localStorage.setItem('solar-move-in', v) : localStorage.removeItem('solar-move-in'); }catch(e){}
+  const inp = document.getElementById('set-movein'); if(inp) inp.value = v || '';
+  _invalidateAgg();
+  if(!fromRemote){ _fbSaveMoveIn(v).catch(e=>flash('居住開始日の保存に失敗: '+e.message, true)); renderAll(); }
+}
+
 function _invalidateAgg(){
   _aggDirty = true;
   _scaleCache = null;
@@ -891,6 +927,7 @@ function _ensureAgg(){
   const monthDates = {};  // {YYYY-MM:[YYYY-MM-DD,...]}
   const monthTotals = {}; // {YYYY-MM:{gen,sell,buy,con}}
   const daySlotCount = {}; // {YYYY-MM-DD: N} スロット数
+  const monthLife = {};   // {YYYY-MM:{gen,sell,buy,con,days}} 入居後の日だけの合計
 
   for(const k of keys){
     const v = D[k] || {};
@@ -901,12 +938,16 @@ function _ensureAgg(){
 
     if(!dayTotals[dk]) dayTotals[dk] = {gen:0,sell:0,buy:0,con:0};
     if(!monthTotals[ym]) monthTotals[ym] = {gen:0,sell:0,buy:0,con:0};
+    if(!monthLife[ym]) monthLife[ym] = {gen:0,sell:0,buy:0,con:0,days:0};
     daySlotCount[dk] = (daySlotCount[dk]||0) + 1;
+    const pre = !!MOVE_IN && dk < MOVE_IN;
 
     for(const m of Object.keys(ML)){
       const val = v[m] || 0;
+      if(pre && m!=='gen') continue; // 入居前は発電量のみ
       dayTotals[dk][m] += val;
       monthTotals[ym][m] += val;
+      if(!pre) monthLife[ym][m] += val;
     }
   }
 
@@ -916,9 +957,10 @@ function _ensureAgg(){
     const ym = dk.slice(0,7);
     if(!monthDates[ym]) monthDates[ym] = [];
     monthDates[ym].push(dk);
+    if(!(MOVE_IN && dk < MOVE_IN)) monthLife[ym].days++;
   }
 
-  _aggCache = { keys, dateList, monthList, dayTotals, monthDates, monthTotals, daySlotCount };
+  _aggCache = { keys, dateList, monthList, dayTotals, monthDates, monthTotals, daySlotCount, monthLife };
   _aggDirty = false;
   return _aggCache;
 }
@@ -1012,9 +1054,9 @@ function slotAvg(ym, m, dk){
   const sl = slots();
   let result;
   if(dk){
-    result = sl.map(slot => D[`${dk}_${slot}`]?.[m] || 0);
+    result = (m!=='gen' && isPre(dk)) ? sl.map(()=>0) : sl.map(slot => D[`${dk}_${slot}`]?.[m] || 0);
   } else {
-    const ds = moDates(ym);
+    const ds = mDates(moDates(ym), m);
     const exp = expectedSlots();
     // 丸一日データが揃っている日のみ平均に含める
     const fullDs = exp > 0 ? ds.filter(d => getDaySlotCount(d) === exp) : ds;
@@ -1148,7 +1190,7 @@ function drawBoxPlot(el, groups, yLabel){
 
 let seaMet = 'gen';
 function seaData(m){
-  const targetDates = dates();
+  const targetDates = mDates(dates(), m);
   const seas = {'1〜3月':[], '4〜6月':[], '7〜9月':[], '10〜12月':[]};
   for(const dk of targetDates){
     const mo = +dk.slice(5,7), v = daySum(dk,m);
@@ -1304,64 +1346,68 @@ function renderHeatKPI(ym){
   if(!ds.length){ kpi1.innerHTML=''; kpi2.innerHTML=''; if(label) label.style.display='none'; return; }
 
   if(selectedDate){
-    // 日別モード
+    // 日別モード（入居前の日は発電量のみ）
+    const pre = isPre(selectedDate);
     const t = dayTotals(selectedDate);
     const e = efficiencyFromTotals(t);
     const selfUse = Math.max(t.con - t.buy, 0);
-    if(label){ label.textContent = selectedDate + ' の日別合計'; label.style.display='block'; }
+    if(label){ label.textContent = selectedDate + ' の日別合計' + (pre?'（入居前：発電量のみ）':''); label.style.display='block'; }
     kpi1.innerHTML = [
       ['gen','発電量',t.gen,col.gen,'kWh'],
       ['sell','売電量',t.sell,col.sell,'kWh'],
       ['buy','買電量',t.buy,col.buy,'kWh'],
       ['con','消費量',t.con,col.con,'kWh'],
-    ].map(([,lbl,val,color,unit])=>`<div class="kpi">
+    ].map(([k,lbl,val,color,unit])=>`<div class="kpi">
       <div class="kpi-lbl">${lbl}</div>
-      <div class="kpi-val" style="color:${color}">${val.toFixed(2)}<span class="kpi-unit">${unit}</span></div>
+      <div class="kpi-val" style="color:${color}">${pre&&k!=='gen'?'—':val.toFixed(2)}<span class="kpi-unit">${unit}</span></div>
     </div>`).join('');
     kpi2.innerHTML = [
-      {lbl:'自家消費率',val:e.jikaSho,    unit:'%',   tip:'（発電量－売電量）÷発電量<br>売電比率 '+e.sellRatio.toFixed(1)+'%',color:cv('--con2')},
+      {lbl:'自家消費率',val:e.jikaSho,    unit:'%',   tip:'（発電量－売電量）÷発電量<br>売電比率 '+(pre?'—':e.sellRatio.toFixed(1)+'%'),color:cv('--con2')},
       {lbl:'自給率',    val:e.jikyu,  unit:'%',   tip:'（消費量－買電量）÷消費量', color:col.con},
       {lbl:'発電カバー率',val:e.genCover,    unit:'%',   tip:'発電量÷消費量',             color:col.gen},
       {lbl:'自家消費量',val:selfUse,    unit:'kWh', tip:'消費量－買電量',            color:col.con},
     ].map(r=>`<div class="kpi">
       <div class="kpi-lbl">${r.lbl}</div>
-      <div class="kpi-val" style="color:${r.color}">${r.val.toFixed(r.unit==='%'?1:2)}<span class="kpi-unit">${r.unit}</span></div>
+      <div class="kpi-val" style="color:${r.color}">${pre?'—':r.val.toFixed(r.unit==='%'?1:2)}<span class="kpi-unit">${r.unit}</span></div>
       <div class="kpi-sub">${r.tip}</div>
     </div>`).join('');
   } else {
-    // 月平均モード
+    // 月平均モード（発電量は全日、それ以外と比率は入居後の日だけ）
+    const lds = lifeDates(ds);
     const metrics = ['gen','sell','buy','con'];
     const avg = {}, maxV = {}, minV = {};
     metrics.forEach(k=>{
-      const vals = ds.map(dk=>daySum(dk,k));
-      avg[k]  = vals.reduce((s,v)=>s+v,0) / vals.length;
-      maxV[k] = Math.max(...vals);
-      minV[k] = Math.min(...vals);
+      const vals = (k==='gen'?ds:lds).map(dk=>daySum(dk,k));
+      avg[k]  = vals.length ? vals.reduce((s,v)=>s+v,0) / vals.length : null;
+      maxV[k] = vals.length ? Math.max(...vals) : null;
+      minV[k] = vals.length ? Math.min(...vals) : null;
     });
     const tot = {};
-    metrics.forEach(k=>{ tot[k] = ds.reduce((s,dk)=>s+daySum(dk,k),0); });
-    const selfUse  = Math.max(tot.con - tot.buy, 0);
-    const genCover    = tot.con>0 ? Math.min(tot.gen/tot.con*100, 999) : 0;
-    const jikaSho=tot.gen>0?Math.min((tot.gen-tot.sell)/tot.gen*100,100):0;
-    const jikyu  = tot.con>0 ? Math.min((tot.con-tot.buy)/tot.con*100, 100) : 0;
-    const sellRatio= tot.gen>0 ? Math.min(tot.sell/tot.gen*100, 100) : 0;
-    if(label){ label.textContent = '当月の日平均'; label.style.display='block'; }
+    metrics.forEach(k=>{ tot[k] = lds.reduce((s,dk)=>s+daySum(dk,k),0); });
+    const hasL = lds.length>0;
+    const selfUse  = hasL ? Math.max(tot.con - tot.buy, 0) : null;
+    const genCover = hasL&&tot.con>0 ? Math.min(tot.gen/tot.con*100, 999) : null;
+    const jikaSho  = hasL&&tot.gen>0 ? Math.min((tot.gen-tot.sell)/tot.gen*100,100) : null;
+    const jikyu    = hasL&&tot.con>0 ? Math.min((tot.con-tot.buy)/tot.con*100, 100) : null;
+    const sellRatio= hasL&&tot.gen>0 ? Math.min(tot.sell/tot.gen*100, 100) : null;
+    const note = lds.length===ds.length ? '' : hasL ? `（発電以外は ${+MOVE_IN.slice(5,7)}/${+MOVE_IN.slice(8)} 入居後）` : '（入居前：発電量のみ）';
+    if(label){ label.textContent = '当月の日平均' + note; label.style.display='block'; }
     kpi1.innerHTML = [
       ['gen','発電量',col.gen],['sell','売電量',col.sell],
       ['buy','買電量',col.buy],['con','消費量',col.con],
     ].map(([k,lbl,color])=>`<div class="kpi">
       <div class="kpi-lbl">${lbl}</div>
-      <div class="kpi-val" style="color:${color}">${avg[k].toFixed(2)}<span class="kpi-unit">kWh/日</span></div>
-      <div class="kpi-sub">MAX ${maxV[k].toFixed(1)} / MIN ${minV[k].toFixed(1)} kWh</div>
+      <div class="kpi-val" style="color:${color}">${fx(avg[k],2)}<span class="kpi-unit">kWh/日</span></div>
+      <div class="kpi-sub">MAX ${fx(maxV[k],1)} / MIN ${fx(minV[k],1)} kWh</div>
     </div>`).join('');
     kpi2.innerHTML = [
-      {lbl:'自家消費率',val:jikaSho,            unit:'%',     digits:1, tip:'（発電量－売電量）÷発電量<br>売電比率 '+sellRatio.toFixed(1)+'%',color:cv('--con2')},
+      {lbl:'自家消費率',val:jikaSho,            unit:'%',     digits:1, tip:'（発電量－売電量）÷発電量<br>売電比率 '+pc(fx(sellRatio,1)),color:cv('--con2')},
       {lbl:'自給率',    val:jikyu,          unit:'%',     digits:1, tip:'（消費量－買電量）÷消費量', color:col.con},
       {lbl:'発電カバー率',val:genCover,            unit:'%',     digits:1, tip:'発電量÷消費量',             color:col.gen},
-      {lbl:'自家消費量',val:selfUse/ds.length,unit:'kWh/日',digits:2, tip:'消費量－買電量（日平均）',  color:col.con},
+      {lbl:'自家消費量',val:hasL?selfUse/lds.length:null,unit:'kWh/日',digits:2, tip:'消費量－買電量（日平均）',  color:col.con},
     ].map(r=>`<div class="kpi">
       <div class="kpi-lbl">${r.lbl}</div>
-      <div class="kpi-val" style="color:${r.color}">${r.val.toFixed(r.digits)}<span class="kpi-unit">${r.unit}</span></div>
+      <div class="kpi-val" style="color:${r.color}">${fx(r.val,r.digits)}<span class="kpi-unit">${r.unit}</span></div>
       <div class="kpi-sub">${r.tip}</div>
     </div>`).join('');
   }
@@ -1405,6 +1451,9 @@ function renderHourlyBar(ym){
     isDay ? `時間帯別（kWh） — ${selectedDate}` : '時間帯別平均（kWh）';
 
   // Y軸: 月平均時は月平均データ、日別時は日別データのmaxV
+  if(hMet!=='gen' && (dk ? isPre(dk) : !lifeDates(ds).length)){
+    document.getElementById('peak-row').innerHTML=''; el.innerHTML = empty(PRE_MSG); return;
+  }
   const maxV = niceMax(globalMax('slotAvg'));
 
   const avgs    = slotAvg(ym, hMet, dk);
@@ -1453,8 +1502,10 @@ function renderHourlyBar(ym){
 function renderHeatmap(ym){
   const el = document.getElementById('hmap');
   el.innerHTML = '';
-  const ds = moDates(ym);
-  if(!ds.length){ el.innerHTML = empty(); return; }
+  const ds0 = moDates(ym);
+  if(!ds0.length){ el.innerHTML = empty(); return; }
+  const ds = mDates(ds0, hMet);
+  if(!ds.length){ el.innerHTML = empty(PRE_MSG); return; }
 
   const sl   = slots(); // 48 or 24
   const n    = sl.length;
@@ -1574,6 +1625,7 @@ function renderSelfChart(ym){
 
   const isDay  = selectedDate !== null;
   const dk     = isDay ? selectedDate : null;
+  if(dk ? isPre(dk) : !lifeDates(ds).length){ el.innerHTML = empty(PRE_MSG); return; }
 
   // スロットごとの値（日別 or 月平均）
   const avgCon  = slotAvg(ym, 'con', dk);
@@ -1759,8 +1811,10 @@ function renderCum24(ym){
   el.innerHTML='';
   const m=hMet, col=colors()[m];
   document.getElementById('cum24-title').textContent='24時間累計 '+ML[m]+'（kWh）'+(selectedDate?' — '+selectedDate:' — 月平均');
-  const ds=moDates(ym);
-  if(!ds.length){ el.innerHTML=empty(); return; }
+  const ds0=moDates(ym);
+  if(!ds0.length){ el.innerHTML=empty(); return; }
+  const ds=mDates(ds0,m);
+  if(!ds.length){ el.innerHTML=empty(PRE_MSG); return; }
   const n=slots().length;
   const cumOf=arr=>{ let c=0; return [0,...arr.map(v=>c+=v)]; };
   const lines=ds.map(dk=>({dk, c:cumOf(slotAvg(ym,m,dk))}));
@@ -1805,14 +1859,14 @@ function renderCum24(ym){
 // ================================================================
 function periodTotals(dks){
   const t={gen:0,sell:0,buy:0,con:0};
-  dks.forEach(dk=>Object.keys(t).forEach(m=>{ t[m]+=daySum(dk,m); }));
+  lifeDates(dks).forEach(dk=>Object.keys(t).forEach(m=>{ t[m]+=daySum(dk,m); }));
   return t;
 }
 function renderDualDonut(elId, t, label){
   const el=document.getElementById(elId);
   el.innerHTML='';
   document.getElementById(elId+'-title').textContent='比率（発電・消費の内訳）'+(label?' — '+label:'');
-  if(!(t.gen>0||t.con>0)){ el.innerHTML=empty(); return; }
+  if(!(t.gen>0||t.con>0)){ el.innerHTML=empty(MOVE_IN?PRE_MSG:undefined); return; }
   const col=colors();
   const selfG=Math.max(t.gen-t.sell,0), selfC=Math.max(t.con-t.buy,0);
   const jikaSho=t.gen>0?selfG/t.gen*100:0, jikyu=t.con>0?selfC/t.con*100:0;
@@ -1900,30 +1954,33 @@ function renderMonKPI(){
   if(!ym){ el.innerHTML=''; return; }
   const ds = moDates(ym);
   if(!ds.length){ el.innerHTML=''; return; }
-  const tot = { gen:moSum(ym,'gen'), sell:moSum(ym,'sell'), buy:moSum(ym,'buy'), con:moSum(ym,'con') };
-  const selfUse  = Math.max(tot.con - tot.buy, 0);
-  const genCover    = tot.con>0 ? Math.min(tot.gen/tot.con*100, 999) : 0;
-  const jikaSho=tot.gen>0?Math.min((tot.gen-tot.sell)/tot.gen*100,100):0;
-  const jikyu  = tot.con>0 ? Math.min((tot.con-tot.buy)/tot.con*100, 100) : 0;
-  const sellRatio= tot.gen>0 ? Math.min(tot.sell/tot.gen*100, 100) : 0;
+  // 発電量は全日、それ以外と比率は入居後の日だけ
+  const L = moLife(ym), nL = L.days, hasL = nL>0;
+  const tot = { gen:moSum(ym,'gen'), sell:hasL?L.sell:null, buy:hasL?L.buy:null, con:hasL?L.con:null };
+  const selfUse  = hasL ? Math.max(L.con - L.buy, 0) : null;
+  const genCover    = hasL&&L.con>0 ? Math.min(L.gen/L.con*100, 999) : null;
+  const jikaSho=hasL&&L.gen>0?Math.min((L.gen-L.sell)/L.gen*100,100):null;
+  const jikyu  = hasL&&L.con>0 ? Math.min((L.con-L.buy)/L.con*100, 100) : null;
+  const sellRatio= hasL&&L.gen>0 ? Math.min(L.sell/L.gen*100, 100) : null;
   const n = ds.length || 1;
+  const lifeSub = v => hasL ? `日平均 ${(v/nL).toFixed(2)} kWh/日`+(nL<ds.length?`（入居後${nL}日）`:'') : '入居前';
   const kwhCard = (lbl, val, color, sub) =>
     `<div class="kpi"><div class="kpi-lbl">${lbl}</div>
-      <div class="kpi-val" style="color:${color}">${val.toFixed(1)}<span class="kpi-unit">kWh</span></div>
+      <div class="kpi-val" style="color:${color}">${fx(val,1)}<span class="kpi-unit">kWh</span></div>
       <div class="kpi-sub">${sub}</div></div>`;
   const pctCard = (lbl, val, color, sub) =>
     `<div class="kpi"><div class="kpi-lbl">${lbl}</div>
-      <div class="kpi-val" style="color:${color}">${val.toFixed(1)}<span class="kpi-unit">%</span></div>
+      <div class="kpi-val" style="color:${color}">${fx(val,1)}<span class="kpi-unit">%</span></div>
       <div class="kpi-sub">${sub}</div></div>`;
   el.innerHTML =
     kwhCard('発電量',   tot.gen,  col.gen,  `日平均 ${(tot.gen/n).toFixed(2)} kWh/日`) +
-    kwhCard('売電量',   tot.sell, col.sell, `日平均 ${(tot.sell/n).toFixed(2)} kWh/日`) +
-    kwhCard('買電量',   tot.buy,  col.buy,  `日平均 ${(tot.buy/n).toFixed(2)} kWh/日`) +
-    kwhCard('消費量',   tot.con,  col.con,  `日平均 ${(tot.con/n).toFixed(2)} kWh/日`) +
-    pctCard('自家消費率',jikaSho,cv('--con2'),'（発電量－売電量）÷発電量<br>売電比率 '+sellRatio.toFixed(1)+'%') +
+    kwhCard('売電量',   tot.sell, col.sell, lifeSub(tot.sell)) +
+    kwhCard('買電量',   tot.buy,  col.buy,  lifeSub(tot.buy)) +
+    kwhCard('消費量',   tot.con,  col.con,  lifeSub(tot.con)) +
+    pctCard('自家消費率',jikaSho,cv('--con2'),'（発電量－売電量）÷発電量<br>売電比率 '+pc(fx(sellRatio,1))) +
     pctCard('自給率',  jikyu,  col.con, '（消費量－買電量）÷消費量') +
     pctCard('発電カバー率',genCover,col.gen,'発電量÷消費量') +
-    kwhCard('自家消費量',  selfUse,  col.con,  `日平均 ${(selfUse/n).toFixed(2)} kWh/日`);
+    kwhCard('自家消費量',  selfUse,  col.con,  lifeSub(selfUse));
 }
 
 function renderMonChart(){
@@ -2329,7 +2386,7 @@ const EFF_SERIES = ()=>[
 ];
 function drawEffLines(el, legEl, pts, labels, tipNames, opt){
   el.innerHTML=''; legEl.innerHTML='';
-  if(!pts.some(p=>p)){ el.innerHTML=empty(); return; }
+  if(!pts.some(p=>p)){ el.innerHTML=empty(MOVE_IN?PRE_MSG:undefined); return; }
   const n=pts.length, sp=window.innerWidth<560;
   const mL=44, mT=14, mB=opt.rotate?36:24, cH=160;
   const contW=(boxW(el))-8;
@@ -2347,6 +2404,7 @@ function drawEffLines(el, legEl, pts, labels, tipNames, opt){
     ax.append('text').attr('x',mL-5).attr('y',y+4).attr('text-anchor','end').attr('fill',cv('--text2')).attr('font-size',9).text(25*i+'%');
   }
   const cx=i=>mL+i*ptW+ptW/2;
+  if(opt.preN) preBand(svg, mL, mL+opt.preN*ptW, mT, cH);
   labels.forEach((lb,i)=>{
     if(!lb) return;
     const t=svg.append('text').attr('x',cx(i)).attr('y',mT+cH+14).attr('fill',cv('--text2')).attr('font-size',9);
@@ -2388,8 +2446,10 @@ function renderHistogram(){
   const yr = monYear();
   if(!yr){ el.innerHTML = empty(); return; }
   const ms = months().filter(ym=>ym.startsWith(yr+'-'));
-  const ds = ms.flatMap(ym=>moDates(ym));
-  if(!ds.length){ el.innerHTML = empty(); return; }
+  const ds0 = ms.flatMap(ym=>moDates(ym));
+  if(!ds0.length){ el.innerHTML = empty(); return; }
+  const ds = mDates(ds0, histMet);
+  if(!ds.length){ el.innerHTML = empty(PRE_MSG); return; }
   if(titleEl) titleEl.textContent = `日別ヒストグラム（${yr}年・0.5 kWh 刻み）`;
 
   const col = colors()[histMet];
@@ -2452,13 +2512,14 @@ function renderMonthlyTable(){
   const rows = [...ms].reverse().map(ym => {
     const ds = moDates(ym);
     const gen=moSum(ym,'gen'), sell=moSum(ym,'sell'), buy=moSum(ym,'buy'), con=moSum(ym,'con');
+    const L=moLife(ym), gL=L.gen, pre=!L.days, part=!pre&&moPre(ym);
     const self=Math.max(con-buy,0);
-    const genCover    = con>0 ? Math.min(gen/con*100,999).toFixed(1) : '—';
-    const jikaSho=gen>0?Math.min((gen-sell)/gen*100,100).toFixed(1):'—';
-    const jikyu  = con>0 ? Math.min((con-buy)/con*100,100).toFixed(1) : '—';
-    const sellRatio= gen>0 ? (sell/gen*100).toFixed(1) : '—';
+    const genCover    = !pre&&con>0 ? Math.min(gL/con*100,999).toFixed(1) : '—';
+    const jikaSho=!pre&&gL>0?Math.min((gL-sell)/gL*100,100).toFixed(1):'—';
+    const jikyu  = !pre&&con>0 ? Math.min((con-buy)/con*100,100).toFixed(1) : '—';
+    const sellRatio= !pre&&gL>0 ? (sell/gL*100).toFixed(1) : '—';
     const incomplete=isIncomplete(ym), current=isCurrentMonth(ym);
-    return {ym, days:ds.length, expected:expectedDays(ym), gen, sell, buy, con, self, jikaSho, genCover, jikyu, sellRatio, incomplete, current};
+    return {ym, days:ds.length, expected:expectedDays(ym), gen, sell, buy, con, self, jikaSho, genCover, jikyu, sellRatio, incomplete, current, gL, pre, part};
   });
 
   const incCount=rows.filter(r=>r.incomplete).length;
@@ -2467,10 +2528,12 @@ function renderMonthlyTable(){
   const tG=rows.reduce((s,r)=>s+r.gen,0), tS=rows.reduce((s,r)=>s+r.sell,0);
   const tB=rows.reduce((s,r)=>s+r.buy,0), tC=rows.reduce((s,r)=>s+r.con,0);
   const tSelf=Math.max(tC-tB,0);
-  const tGenCover  =tC>0?(tG/tC*100).toFixed(1):'—';
-  const tJikaSho=tG>0?((tG-tS)/tG*100).toFixed(1):'—';
-  const tJikyu=tC>0?((tC-tB)/tC*100).toFixed(1):'—';
-  const tSellR  =tG>0?(tS/tG*100).toFixed(1):'—';
+  // 比率は入居後の発電量で計算
+  const tGL=rows.reduce((s,r)=>s+r.gL,0), anyL=rows.some(r=>!r.pre);
+  const tGenCover  =anyL&&tC>0?(tGL/tC*100).toFixed(1):'—';
+  const tJikaSho=anyL&&tGL>0?((tGL-tS)/tGL*100).toFixed(1):'—';
+  const tJikyu=anyL&&tC>0?((tC-tB)/tC*100).toFixed(1):'—';
+  const tSellR  =anyL&&tGL>0?(tS/tGL*100).toFixed(1):'—';
   const warnBg='opacity:.6;background:repeating-linear-gradient(-45deg,transparent,transparent 4px,rgba(245,158,11,.08) 4px,rgba(245,158,11,.08) 8px);';
 
   wrap.innerHTML=`<table class="mo-table">
@@ -2489,24 +2552,24 @@ function renderMonthlyTable(){
         ?`<span style="color:#f59e0b;font-weight:600">${r.days}<sup>⚠</sup></span>`
         :r.current?`<span style="color:var(--text2)">${r.days}…</span>`:r.days;
       return `<tr style="${ws}">
-        <td>${r.ym}${r.current?' <span style="font-size:.6rem;color:var(--text2)">(今月)</span>':''}</td>
+        <td>${r.ym}${r.current?' <span style="font-size:.6rem;color:var(--text2)">(今月)</span>':''}${preTag(r)}</td>
         <td style="text-align:right">${dayLbl}</td>
         <td style="color:${col.gen}">${r.gen.toFixed(1)}</td>
-        <td style="color:${col.sell}">${r.sell.toFixed(1)}</td>
-        <td style="color:${col.buy}">${r.buy.toFixed(1)}</td>
-        <td style="color:${col.con}">${r.con.toFixed(1)}</td>
-        <td style="color:${col.con}">${r.self.toFixed(1)}</td>
-        <td>${r.jikaSho}%</td><td>${r.jikyu}%</td><td>${r.genCover}%</td><td>${r.sellRatio}%</td>
+        <td style="color:${col.sell}">${(r.pre?'—':r.sell.toFixed(1))}</td>
+        <td style="color:${col.buy}">${(r.pre?'—':r.buy.toFixed(1))}</td>
+        <td style="color:${col.con}">${(r.pre?'—':r.con.toFixed(1))}</td>
+        <td style="color:${col.con}">${(r.pre?'—':r.self.toFixed(1))}</td>
+        <td>${pc(r.jikaSho)}</td><td>${pc(r.jikyu)}</td><td>${pc(r.genCover)}</td><td>${pc(r.sellRatio)}</td>
       </tr>`;
     }).join('')}</tbody>
     <tfoot><tr>
       <td>合計</td><td style="color:var(--text2)">—</td>
       <td style="color:${col.gen}">${tG.toFixed(1)}</td>
-      <td style="color:${col.sell}">${tS.toFixed(1)}</td>
-      <td style="color:${col.buy}">${tB.toFixed(1)}</td>
-      <td style="color:${col.con}">${tC.toFixed(1)}</td>
-      <td style="color:${col.con}">${tSelf.toFixed(1)}</td>
-      <td>${tJikaSho}%</td><td>${tJikyu}%</td><td>${tGenCover}%</td><td>${tSellR}%</td>
+      <td style="color:${col.sell}">${(anyL?tS.toFixed(1):'—')}</td>
+      <td style="color:${col.buy}">${(anyL?tB.toFixed(1):'—')}</td>
+      <td style="color:${col.con}">${(anyL?tC.toFixed(1):'—')}</td>
+      <td style="color:${col.con}">${(anyL?tSelf.toFixed(1):'—')}</td>
+      <td>${pc(tJikaSho)}</td><td>${pc(tJikyu)}</td><td>${pc(tGenCover)}</td><td>${pc(tSellR)}</td>
     </tr></tfoot>
   </table>`;
 }
@@ -2565,46 +2628,46 @@ function renderYrKPI(){
     const ds=yrDates(yr);
     const ms=months().filter(ym=>ym.startsWith(yr+'-'));
     const gen=ds.reduce((s,dk)=>s+daySum(dk,'gen'),0);
-    const sell=ds.reduce((s,dk)=>s+daySum(dk,'sell'),0);
-    const buy=ds.reduce((s,dk)=>s+daySum(dk,'buy'),0);
-    const con=ds.reduce((s,dk)=>s+daySum(dk,'con'),0);
-    const selfUse=Math.max(con-buy,0);
-    const genCover=con>0?Math.min(gen/con*100,999):0;
-    const jikaSho=gen>0?Math.min((gen-sell)/gen*100,100):0;
-    const jikyu=con>0?Math.min((con-buy)/con*100,100):0;
-    const sellRatio=gen>0?Math.min(sell/gen*100,100):0;
-    const mn=ms.length||1;
+    // 発電量は全日、それ以外と比率は入居後の日だけ
+    const L=periodTotals(ds), hasL=lifeDates(ds).length>0;
+    const sell=hasL?L.sell:null, buy=hasL?L.buy:null, con=hasL?L.con:null;
+    const selfUse=hasL?Math.max(L.con-L.buy,0):null;
+    const genCover=hasL&&L.con>0?Math.min(L.gen/L.con*100,999):null;
+    const jikaSho=hasL&&L.gen>0?Math.min((L.gen-L.sell)/L.gen*100,100):null;
+    const jikyu=hasL&&L.con>0?Math.min((L.con-L.buy)/L.con*100,100):null;
+    const sellRatio=hasL&&L.gen>0?Math.min(L.sell/L.gen*100,100):null;
+    const mn=ms.length||1, mnL=ms.filter(ym=>moLife(ym).days>0).length||1;
     el.innerHTML=
       kwhCard('発電量', gen.toFixed(0),  col.gen,  `月平均 ${(gen/mn).toFixed(1)} kWh/月`)+
-      kwhCard('売電量', sell.toFixed(0), col.sell, `月平均 ${(sell/mn).toFixed(1)} kWh/月`)+
-      kwhCard('買電量', buy.toFixed(0),  col.buy,  `月平均 ${(buy/mn).toFixed(1)} kWh/月`)+
-      kwhCard('消費量', con.toFixed(0),  col.con,  `月平均 ${(con/mn).toFixed(1)} kWh/月`)+
-      pctCard('自家消費率',jikaSho.toFixed(1),cv('--con2'),'（発電量－売電量）÷発電量<br>売電比率 '+sellRatio.toFixed(1)+'%')+
-      pctCard('自給率',jikyu.toFixed(1),  col.con, '（消費量－買電量）÷消費量')+
-      pctCard('発電カバー率',genCover.toFixed(1),col.gen,'発電量÷消費量')+
-      kwhCard('自家消費量',selfUse.toFixed(0),  col.con,  `月平均 ${(selfUse/mn).toFixed(1)} kWh/月`);
+      kwhCard('売電量', fx(sell,0), col.sell, `月平均 ${fx(sell==null?null:sell/mnL,1)} kWh/月`)+
+      kwhCard('買電量', fx(buy,0),  col.buy,  `月平均 ${fx(buy==null?null:buy/mnL,1)} kWh/月`)+
+      kwhCard('消費量', fx(con,0),  col.con,  `月平均 ${fx(con==null?null:con/mnL,1)} kWh/月`)+
+      pctCard('自家消費率',fx(jikaSho,1),cv('--con2'),'（発電量－売電量）÷発電量<br>売電比率 '+pc(fx(sellRatio,1)))+
+      pctCard('自給率',fx(jikyu,1),  col.con, '（消費量－買電量）÷消費量')+
+      pctCard('発電カバー率',fx(genCover,1),col.gen,'発電量÷消費量')+
+      kwhCard('自家消費量',fx(selfUse,0),  col.con,  `月平均 ${fx(selfUse==null?null:selfUse/mnL,1)} kWh/月`);
   } else {
     const ds=dates();
     const ms=months();
     const gen=ds.reduce((s,dk)=>s+daySum(dk,'gen'),0);
-    const sell=ds.reduce((s,dk)=>s+daySum(dk,'sell'),0);
-    const buy=ds.reduce((s,dk)=>s+daySum(dk,'buy'),0);
-    const con=ds.reduce((s,dk)=>s+daySum(dk,'con'),0);
-    const selfUse=Math.max(con-buy,0);
-    const genCover=con>0?Math.min(gen/con*100,999):0;
-    const jikaSho=gen>0?Math.min((gen-sell)/gen*100,100):0;
-    const jikyu=con>0?Math.min((con-buy)/con*100,100):0;
-    const sellRatio=gen>0?Math.min(sell/gen*100,100):0;
-    const mn=ms.length||1;
+    // 発電量は全日、それ以外と比率は入居後の日だけ
+    const L=periodTotals(ds), hasL=lifeDates(ds).length>0;
+    const sell=hasL?L.sell:null, buy=hasL?L.buy:null, con=hasL?L.con:null;
+    const selfUse=hasL?Math.max(L.con-L.buy,0):null;
+    const genCover=hasL&&L.con>0?Math.min(L.gen/L.con*100,999):null;
+    const jikaSho=hasL&&L.gen>0?Math.min((L.gen-L.sell)/L.gen*100,100):null;
+    const jikyu=hasL&&L.con>0?Math.min((L.con-L.buy)/L.con*100,100):null;
+    const sellRatio=hasL&&L.gen>0?Math.min(L.sell/L.gen*100,100):null;
+    const mn=ms.length||1, mnL=ms.filter(ym=>moLife(ym).days>0).length||1;
     el.innerHTML=
       kwhCard('設置後累計発電量', gen.toFixed(0),  col.gen,  `月平均 ${(gen/mn).toFixed(1)} kWh/月`)+
-      kwhCard('設置後累計売電量', sell.toFixed(0), col.sell, `月平均 ${(sell/mn).toFixed(1)} kWh/月`)+
-      kwhCard('設置後累計買電量', buy.toFixed(0),  col.buy,  `月平均 ${(buy/mn).toFixed(1)} kWh/月`)+
-      kwhCard('設置後累計消費量', con.toFixed(0),  col.con,  `月平均 ${(con/mn).toFixed(1)} kWh/月`)+
-      pctCard('自家消費率',jikaSho.toFixed(1),cv('--con2'),'（発電量－売電量）÷発電量<br>売電比率 '+sellRatio.toFixed(1)+'%')+
-      pctCard('自給率',jikyu.toFixed(1),  col.con, '（消費量－買電量）÷消費量')+
-      pctCard('発電カバー率',genCover.toFixed(1),col.gen,'発電量÷消費量')+
-      kwhCard('設置後累計自家消費量',selfUse.toFixed(0),col.con,`月平均 ${(selfUse/mn).toFixed(1)} kWh/月`);
+      kwhCard('設置後累計売電量', fx(sell,0), col.sell, `月平均 ${fx(sell==null?null:sell/mnL,1)} kWh/月`)+
+      kwhCard('設置後累計買電量', fx(buy,0),  col.buy,  `月平均 ${fx(buy==null?null:buy/mnL,1)} kWh/月`)+
+      kwhCard('設置後累計消費量', fx(con,0),  col.con,  `月平均 ${fx(con==null?null:con/mnL,1)} kWh/月`)+
+      pctCard('自家消費率',fx(jikaSho,1),cv('--con2'),'（発電量－売電量）÷発電量<br>売電比率 '+pc(fx(sellRatio,1)))+
+      pctCard('自給率',fx(jikyu,1),  col.con, '（消費量－買電量）÷消費量')+
+      pctCard('発電カバー率',fx(genCover,1),col.gen,'発電量÷消費量')+
+      kwhCard('設置後累計自家消費量',fx(selfUse,0),col.con,`月平均 ${fx(selfUse==null?null:selfUse/mnL,1)} kWh/月`);
   }
 }
 
@@ -2804,13 +2867,13 @@ function renderRankTab(){
   }
 
   const dayItems = ds.map(dk=>({ dk, gen:daySum(dk,'gen'), sell:daySum(dk,'sell'), buy:daySum(dk,'buy'), con:daySum(dk,'con') }));
-  _renderRankPanel('day-rank-grid', dayItems, col, d=>d.dk, 15, dayRankMet);
+  _renderRankPanel('day-rank-grid', dayItems.filter(d=>dayRankMet==='gen'||!isPre(d.dk)), col, d=>d.dk, 15, dayRankMet);
 
   const moItems = ms.map(ym=>({ ym, gen:moSum(ym,'gen'), sell:moSum(ym,'sell'), buy:moSum(ym,'buy'), con:moSum(ym,'con') }));
-  _renderRankPanel('mo-rank-grid', moItems, col, d=>d.ym, 15, moRankMet);
+  _renderRankPanel('mo-rank-grid', moItems.filter(d=>moRankMet==='gen'||!moPre(d.ym)), col, d=>d.ym, 15, moRankMet);
 
   const yrItems = yrs.map(yr=>({ yr, gen:yrSum(yr,'gen'), sell:yrSum(yr,'sell'), buy:yrSum(yr,'buy'), con:yrSum(yr,'con') }));
-  _renderRankPanel('yr-rank-grid', yrItems, col, d=>d.yr+'年', 15, yrRankMet);
+  _renderRankPanel('yr-rank-grid', yrItems.filter(d=>yrRankMet==='gen'||!yrPre(d.yr)), col, d=>d.yr+'年', 15, yrRankMet);
 }
 
 // ================================================================
@@ -2834,23 +2897,26 @@ function renderDayTable(){
   const expSlots=expectedSlots();
   const rows=ds.map(dk=>{
     const gen=daySum(dk,'gen'),sell=daySum(dk,'sell'),buy=daySum(dk,'buy'),con=daySum(dk,'con');
+    const pre=isPre(dk), gL=pre?0:gen;
     const self=Math.max(con-buy,0);
-    const genCover  =con>0?Math.min(gen/con*100,999).toFixed(1):'—';
-    const jikaSho=gen>0?Math.min((gen-sell)/gen*100,100).toFixed(1):'—';
-    const jikyu=con>0?Math.min((con-buy)/con*100,100).toFixed(1):'—';
-    const sellRatio=gen>0?(sell/gen*100).toFixed(1):'—';
+    const genCover  =!pre&&con>0?Math.min(gen/con*100,999).toFixed(1):'—';
+    const jikaSho=!pre&&gen>0?Math.min((gen-sell)/gen*100,100).toFixed(1):'—';
+    const jikyu=!pre&&con>0?Math.min((con-buy)/con*100,100).toFixed(1):'—';
+    const sellRatio=!pre&&gen>0?(sell/gen*100).toFixed(1):'—';
     const isToday=dk===today;
     const slotN=getDaySlotCount(dk);
     const incomplete=!isToday&&slotN<expSlots; // 今日はデータ収集中なので除外
-    return {dk,gen,sell,buy,con,self,jikaSho,genCover,jikyu,sellRatio,isToday,incomplete,slotN};
+    return {dk,gen,sell,buy,con,self,jikaSho,genCover,jikyu,sellRatio,isToday,incomplete,slotN,gL,pre};
   });
   const tG=rows.reduce((s,r)=>s+r.gen,0),tS=rows.reduce((s,r)=>s+r.sell,0);
   const tB=rows.reduce((s,r)=>s+r.buy,0),tC=rows.reduce((s,r)=>s+r.con,0);
   const tSelf=Math.max(tC-tB,0);
-  const tGenCover  =tC>0?(tG/tC*100).toFixed(1):'—';
-  const tJikaSho=tG>0?((tG-tS)/tG*100).toFixed(1):'—';
-  const tJikyu=tC>0?((tC-tB)/tC*100).toFixed(1):'—';
-  const tSellR  =tG>0?(tS/tG*100).toFixed(1):'—';
+  // 比率は入居後の発電量で計算
+  const tGL=rows.reduce((s,r)=>s+r.gL,0), anyL=rows.some(r=>!r.pre);
+  const tGenCover  =anyL&&tC>0?(tGL/tC*100).toFixed(1):'—';
+  const tJikaSho=anyL&&tGL>0?((tGL-tS)/tGL*100).toFixed(1):'—';
+  const tJikyu=anyL&&tC>0?((tC-tB)/tC*100).toFixed(1):'—';
+  const tSellR  =anyL&&tGL>0?(tS/tGL*100).toFixed(1):'—';
   const incCount=rows.filter(r=>r.incomplete).length;
   const noteEl=document.getElementById('day-table-title');
   if(noteEl) noteEl.textContent=ym+' 日別サマリー表'+(incCount?' ⚠ '+incCount+'日が時間数不足（斜線表示）':'');
@@ -2867,7 +2933,7 @@ function renderDayTable(){
     +'</tr></thead><tbody>'
     +rows.map(r=>{
       const ws=r.incomplete?warnBg:(r.isToday?'font-weight:600;':'');
-      const dateLbl=r.dk.slice(5)+(r.isToday?' <span style="font-size:.6rem;color:var(--text2)">(今日)</span>':'');
+      const dateLbl=r.dk.slice(5)+(r.isToday?' <span style="font-size:.6rem;color:var(--text2)">(今日)</span>':'')+preTag(r);
       const slotLbl=r.incomplete
         ?'<span style="color:#f59e0b;font-weight:600">'+r.slotN+'<sup>⚠</sup>/'+expSlots+'</span>'
         :(r.isToday?'<span style="color:var(--text2)">'+r.slotN+'…</span>':r.slotN+'/'+expSlots);
@@ -2875,11 +2941,11 @@ function renderDayTable(){
         +'<td>'+dateLbl+'</td>'
         +'<td style="text-align:right;font-size:.75rem;color:var(--text2)">'+slotLbl+'</td>'
         +'<td style="color:'+col.gen+'">'+r.gen.toFixed(2)+'</td>'
-        +'<td style="color:'+col.sell+'">'+r.sell.toFixed(2)+'</td>'
-        +'<td style="color:'+col.buy+'">'+r.buy.toFixed(2)+'</td>'
-        +'<td style="color:'+col.con+'">'+r.con.toFixed(2)+'</td>'
-        +'<td style="color:'+col.con+'">'+r.self.toFixed(2)+'</td>'
-        +'<td>'+r.jikaSho+'%</td><td>'+r.jikyu+'%</td><td>'+r.genCover+'%</td><td>'+r.sellRatio+'%</td>'
+        +'<td style="color:'+col.sell+'">'+(r.pre?'—':r.sell.toFixed(2))+'</td>'
+        +'<td style="color:'+col.buy+'">'+(r.pre?'—':r.buy.toFixed(2))+'</td>'
+        +'<td style="color:'+col.con+'">'+(r.pre?'—':r.con.toFixed(2))+'</td>'
+        +'<td style="color:'+col.con+'">'+(r.pre?'—':r.self.toFixed(2))+'</td>'
+        +'<td>'+pc(r.jikaSho)+'</td><td>'+pc(r.jikyu)+'</td><td>'+pc(r.genCover)+'</td><td>'+pc(r.sellRatio)+'</td>'
         +'</tr>';
     }).join('')
     +'</tbody>'
@@ -2887,11 +2953,11 @@ function renderDayTable(){
     +'<td>合計</td>'
     +'<td></td>'
     +'<td style="color:'+col.gen+'">'+tG.toFixed(2)+'</td>'
-    +'<td style="color:'+col.sell+'">'+tS.toFixed(2)+'</td>'
-    +'<td style="color:'+col.buy+'">'+tB.toFixed(2)+'</td>'
-    +'<td style="color:'+col.con+'">'+tC.toFixed(2)+'</td>'
-    +'<td style="color:'+col.con+'">'+tSelf.toFixed(2)+'</td>'
-    +'<td>'+tJikaSho+'%</td><td>'+tJikyu+'%</td><td>'+tGenCover+'%</td><td>'+tSellR+'%</td>'
+    +'<td style="color:'+col.sell+'">'+(anyL?tS.toFixed(2):'—')+'</td>'
+    +'<td style="color:'+col.buy+'">'+(anyL?tB.toFixed(2):'—')+'</td>'
+    +'<td style="color:'+col.con+'">'+(anyL?tC.toFixed(2):'—')+'</td>'
+    +'<td style="color:'+col.con+'">'+(anyL?tSelf.toFixed(2):'—')+'</td>'
+    +'<td>'+pc(tJikaSho)+'</td><td>'+pc(tJikyu)+'</td><td>'+pc(tGenCover)+'</td><td>'+pc(tSellR)+'</td>'
     +'</tr></tfoot></table>';
 }
 
@@ -2914,7 +2980,9 @@ function renderMonSelfChart(mode){
   const buyColor  = col.buy;
   const sellColor = col.sell;
 
-  const dkMap = new Map(ds.map(dk=>{
+  const lds = lifeDates(ds);
+  if(!lds.length){ el.innerHTML=empty(PRE_MSG); return; }
+  const dkMap = new Map(lds.map(dk=>{
     return [dk, {
       buy:  daySum(dk,'buy'),
       sell: daySum(dk,'sell'),
@@ -3022,17 +3090,17 @@ function renderMonBox(){
   MOS.forEach(mo=>{
     [yr, hasPrev?prevYr:null].filter(Boolean).forEach(yrr=>{
       const ym=yrr+'-'+String(mo).padStart(2,'0');
-      moDates(ym).forEach(dk=>{ const v=daySum(dk,m); if(v>0) allVals.push(v); });
+      mDates(moDates(ym),m).forEach(dk=>{ const v=daySum(dk,m); if(v>0) allVals.push(v); });
     });
   });
-  if(!allVals.length){ el.innerHTML=empty('データ不足'); return; }
+  if(!allVals.length){ el.innerHTML=empty(m!=='gen'&&MOVE_IN?PRE_MSG:'データ不足'); return; }
   const maxV=niceMax(globalMax('day'));
   drawGridAndYAxis(svg,maxV,mL,mT,W,cH,2);
   const plot=clipPlot(svg,mL,mT,W-mL,cH);
 
   const scaleY=v=>mT+cH-(v/maxV)*cH;
   const drawBox=(ym,bx,c,mo,yrr)=>{
-    const vals=moDates(ym).map(dk=>daySum(dk,m)).filter(v=>v>=0);
+    const vals=mDates(moDates(ym),m).map(dk=>daySum(dk,m)).filter(v=>v>=0);
     const st=boxStats(vals,false);
     if(!st) return;
     const cx=bx+bW/2;
@@ -3104,6 +3172,7 @@ function renderYrSelfChart(mode){
   el.innerHTML=''; leg.innerHTML='';
   const yr = yrFilterYear();
   if(!yr){ el.innerHTML='<p style="color:var(--text2);padding:20px">年を選択してください</p>'; return; }
+  if(MOVE_IN && !months().some(ym=>ym.startsWith(yr+'-')&&moLife(ym).days>0)){ el.innerHTML=empty(PRE_MSG); return; }
   const col=colors();
   const selfColor=col.con, buyColor=col.buy, sellColor=col.sell;
   const ms=Array.from({length:12},(_,i)=>yr+'-'+String(i+1).padStart(2,'0'));
@@ -3178,10 +3247,10 @@ function renderYrBox(){
   const metCol=cv('--'+m);
   const stats=yrs.map(yr=>{
     const ms=months().filter(ym=>ym.startsWith(yr+'-'));
-    const vals=ms.map(ym=>moSum(ym,m));
+    const vals=ms.filter(ym=>m==='gen'||!moPre(ym)).map(ym=>moSum(ym,m)); // 入居月以前は消費系から除く
     return {yr,stats:boxStats(vals,false)};
   }).filter(r=>r.stats);
-  if(!stats.length){ el.innerHTML=empty('データ不足'); return; }
+  if(!stats.length){ el.innerHTML=empty(m!=='gen'&&MOVE_IN?PRE_MSG:'データ不足'); return; }
   const maxV=niceMax(globalMax('month'));
   const n=stats.length,sp=window.innerWidth<560;
   const ptW=sp?Math.max(40,Math.floor((boxW(el)-54)/n)):80;
@@ -3249,7 +3318,7 @@ function renderDayBarChart(){
   const prevDs = hasPrev ? moDates(prevYm) : [];
   const prevVals = Array.from({length:daysInMonth},(_,i)=>{
     const pdk=prevYm+'-'+String(i+1).padStart(2,'0');
-    return prevDs.includes(pdk) ? daySum(pdk,dayBarMet) : null;
+    return prevDs.includes(pdk) && (dayBarMet==='gen'||!isPre(pdk)) ? daySum(pdk,dayBarMet) : null;
   });
   const maxV = niceMax(globalMax('day'));
   const contW = (boxW(el))-8;
@@ -3272,7 +3341,7 @@ function renderDayBarChart(){
     if(dayNum===1||(dayNum%5===0&&daysInMonth-dayNum>=3)||dayNum===daysInMonth)
       svg.append('text').attr('x',x+moW/2).attr('y',mT+cH+16).attr('text-anchor','middle')
         .attr('fill',cv('--text2')).attr('font-size',9).text(dayNum+'日');
-    if(!dkMap.has(dk)) return; // データなし列はスキップ
+    if(!dkMap.has(dk) || (dayBarMet!=='gen' && isPre(dk))) return; // データなし列・入居前はスキップ
     const di=ds.indexOf(dk);
     const v=vals[di], bh=(v/maxV)*cH;
     if(v>maxV) overMark(svg, x+bW/2, mT, col[dayBarMet]);
@@ -3290,7 +3359,11 @@ function renderDayBarChart(){
         .attr('stroke','#ffffff').attr('stroke-width',1.5).attr('stroke-dasharray','3,2').attr('opacity',.85);
     }
   });
-  if(hasPrev){
+  if(dayBarMet!=='gen' && MOVE_IN){
+    const preN=Array.from({length:daysInMonth},(_,i)=>ym+'-'+String(i+1).padStart(2,'0')).filter(isPre).length;
+    preBand(svg, mL, mL+preN*moW, mT, cH);
+  }
+  if(hasPrev && prevVals.some(v=>v!=null)){
     const pts=prevVals.map((v,i)=>v!=null?[mL+i*moW+bW/2, mT+cH-(v/maxV)*cH]:null);
     let seg=[];
     pts.forEach(p=>{
@@ -3339,10 +3412,12 @@ function renderDayCumChart(){
   const ym = ms[monIdx];
   const ds = moDates(ym);
   if(!ds.length){ el.innerHTML=empty(); return; }
+  const nonGen = dayBarMet!=='gen';
+  if(nonGen && !lifeDates(ds).length){ el.innerHTML=empty(PRE_MSG); return; }
   const col = colors(), c = col[dayBarMet];
   const daysInMonth = new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
   const prevYm = prevYearYm(ym);
-  const prevDs = months().includes(prevYm) ? moDates(prevYm) : [];
+  const prevDs = months().includes(prevYm) && !(nonGen && moPre(prevYm)) ? moDates(prevYm) : [];
   // 最終データ日までの累計（途中の欠測日は0加算）
   const cumOf = (m,dates)=>{
     if(!dates.length) return [];
@@ -3370,7 +3445,7 @@ function renderDayCumChart(){
   }
   // 直近12か月（前年同月は破線で別に描くので除く）を灰色で。線をタップでその月へ
   const path=pts=>pts.map((p,i)=>(i===0?'M':'L')+p[0]+','+p[1]).join(' ');
-  const recent = ms.slice(Math.max(0,monIdx-12), monIdx).filter(m=>m!==prevYm), endTot=[];
+  const recent = ms.slice(Math.max(0,monIdx-12), monIdx).filter(m=>m!==prevYm && !(nonGen && moPre(m))), endTot=[];
   recent.forEach(m=>{
     const cv2=cumOf(m, moDates(m)); if(!cv2.length) return;
     const d=path(cv2.map((v,i)=>[px(i),py(v)]));
@@ -3457,7 +3532,7 @@ function renderYrMonBarChart(){
   const prevYr=String(+yr-1);
   const hasPrevYr=years().includes(prevYr);
   const prevMs=Array.from({length:12},(_,i)=>prevYr+'-'+String(i+1).padStart(2,'0'));
-  const prevVals=hasPrevYr?prevMs.map(ym=>existMs.includes(ym)?moSum(ym,yrMonBarMet):null):[];
+  const prevVals=hasPrevYr?prevMs.map(ym=>existMs.includes(ym)&&(yrMonBarMet==='gen'||!moPre(ym))?moSum(ym,yrMonBarMet):null):[];
   const maxV=niceMax(globalMax('month'));
   // 棒幅: 細め（gap比率大きめ）
   const n=12,mL=44,mT=28,mB=24,cH=160;
@@ -3475,14 +3550,15 @@ function renderYrMonBarChart(){
   ms.forEach((ym,i)=>{
     const v=vals[i],bh=(v/maxV)*cH;
     const x=mL+i*moW+Math.floor(gap/2); // 月幅内で中央寄せ
-    const inc=existMs.includes(ym)&&isIncomplete(ym);
+    const part=yrMonBarMet!=='gen'&&moPre(ym)&&!moAllPre(ym); // 入居月
+    const inc=existMs.includes(ym)&&(isIncomplete(ym)||part);
     if(v>maxV) overMark(svg, x+bW/2, mT, col[yrMonBarMet]);
     const selfTip=yrMonBarMet==='con'&&existMs.includes(ym)?'<br>自家消費量: '+Math.max(moSum(ym,'con')-moSum(ym,'buy'),0).toFixed(1)+' kWh<br>買電量: '+moSum(ym,'buy').toFixed(1)+' kWh':'';
     plot.append('rect').attr('x',x).attr('y',mT+cH-bh).attr('width',bW).attr('height',Math.max(bh,0))
       .attr('fill',col[yrMonBarMet]).attr('fill-opacity',inc?.15:.3)
       .attr('stroke',col[yrMonBarMet]).attr('stroke-width',inc?1:1.5).attr('stroke-opacity',inc?.4:.9)
       .attr('rx',2)
-      .on('mousemove',e=>showTip(e,ym+'<br>'+ML[yrMonBarMet]+': <b>'+v.toFixed(1)+' kWh</b>'+selfTip+(inc?' ⚠':'')))
+      .on('mousemove',e=>showTip(e,ym+'<br>'+ML[yrMonBarMet]+': <b>'+v.toFixed(1)+' kWh</b>'+selfTip+(part?'（入居月）':inc?' ⚠':'')))
       .on('mouseleave',hideTip);
     // 消費量: 自家消費量を白破線で表示
     if(yrMonBarMet==='con' && existMs.includes(ym)){
@@ -3495,8 +3571,9 @@ function renderYrMonBarChart(){
       .attr('fill',cv('--text2')).attr('font-size',9).text(+ym.slice(5)+'月');
   });
 
+  if(yrMonBarMet!=='gen') preBand(svg, mL, mL+ms.filter(moAllPre).length*moW, mT, cH);
   // 前年: グレー破線折れ線＋点
-  if(hasPrevYr){
+  if(hasPrevYr && prevVals.some(v=>v!=null)){
     const pts=prevVals.map((v,i)=>v!=null?[mL+i*moW+moW/2, mT+cH-(v/maxV)*cH]:null);
     let seg=[];
     pts.forEach((p,i)=>{
@@ -3549,7 +3626,7 @@ function renderYrCumChart(){
   // 最終データ月までの累計（途中の欠測月は0加算）
   // 最初のデータ月より前は null（設置年は途中から線が始まる）
   const cumOf = y=>{
-    const ms = existMs.filter(ym=>ym.startsWith(y+'-'));
+    const ms = existMs.filter(ym=>ym.startsWith(y+'-') && !(yrMonBarMet!=='gen' && moAllPre(ym)));
     if(!ms.length) return [];
     const first = +ms[0].slice(5,7), last = +ms[ms.length-1].slice(5,7);
     let sum=0;
@@ -3561,7 +3638,7 @@ function renderYrCumChart(){
     });
   };
   const cur = cumOf(yr), prev = cumOf(prevYr);
-  if(!cur.length){ el.innerHTML=empty(); return; }
+  if(!cur.length){ el.innerHTML=empty(yrMonBarMet!=='gen'&&MOVE_IN?PRE_MSG:undefined); return; }
   const li = cur.length-1;
   // 最終月が月途中の場合、前年は同じ日付までの累計で比較する
   const lastYm = yr+'-'+String(li+1).padStart(2,'0');
@@ -3661,26 +3738,30 @@ function renderYrTable(){
     const ms=months().filter(ym=>ym.startsWith(yr+'-'));
     const days=ms.reduce((s,ym)=>s+moDates(ym).length,0);
     const gen=ms.reduce((s,ym)=>s+moSum(ym,'gen'),0);
+    const gL=ms.reduce((s,ym)=>s+moLife(ym).gen,0), lDays=ms.reduce((s,ym)=>s+moLife(ym).days,0);
+    const pre=!lDays, part=!pre&&yrPre(yr);
     const sell=ms.reduce((s,ym)=>s+moSum(ym,'sell'),0);
     const buy=ms.reduce((s,ym)=>s+moSum(ym,'buy'),0);
     const con=ms.reduce((s,ym)=>s+moSum(ym,'con'),0);
     const self=Math.max(con-buy,0);
-    const genCover   =con>0?Math.min(gen/con*100,999).toFixed(1):'—';
-    const jikaSho=gen>0?Math.min((gen-sell)/gen*100,100).toFixed(1):'—';
-    const jikyu =con>0?Math.min((con-buy)/con*100,100).toFixed(1):'—';
-    const sellRatio=gen>0?(sell/gen*100).toFixed(1):'—';
+    const genCover   =!pre&&con>0?Math.min(gL/con*100,999).toFixed(1):'—';
+    const jikaSho=!pre&&gL>0?Math.min((gL-sell)/gL*100,100).toFixed(1):'—';
+    const jikyu =!pre&&con>0?Math.min((con-buy)/con*100,100).toFixed(1):'—';
+    const sellRatio=!pre&&gL>0?(sell/gL*100).toFixed(1):'—';
     // 年が現在年かつ12ヶ月揃っていない場合を不完全扱い
     const isCurrent=yr===curYr;
     const incomplete=isCurrent&&ms.length<12;
-    return {yr,days,gen,sell,buy,con,self,jikaSho,genCover,jikyu,sellRatio,incomplete,isCurrent};
+    return {yr,days,gen,sell,buy,con,self,jikaSho,genCover,jikyu,sellRatio,incomplete,isCurrent,gL,pre,part};
   }).reverse();
   const tG=rows.reduce((s,r)=>s+r.gen,0),tS=rows.reduce((s,r)=>s+r.sell,0);
   const tB=rows.reduce((s,r)=>s+r.buy,0),tC=rows.reduce((s,r)=>s+r.con,0);
   const tSelf=Math.max(tC-tB,0);
-  const tGenCover  =tC>0?(tG/tC*100).toFixed(1):'—';
-  const tJikaSho=tG>0?((tG-tS)/tG*100).toFixed(1):'—';
-  const tJikyu=tC>0?((tC-tB)/tC*100).toFixed(1):'—';
-  const tSellR  =tG>0?(tS/tG*100).toFixed(1):'—';
+  // 比率は入居後の発電量で計算
+  const tGL=rows.reduce((s,r)=>s+r.gL,0), anyL=rows.some(r=>!r.pre);
+  const tGenCover  =anyL&&tC>0?(tGL/tC*100).toFixed(1):'—';
+  const tJikaSho=anyL&&tGL>0?((tGL-tS)/tGL*100).toFixed(1):'—';
+  const tJikyu=anyL&&tC>0?((tC-tB)/tC*100).toFixed(1):'—';
+  const tSellR  =anyL&&tGL>0?(tS/tGL*100).toFixed(1):'—';
   wrap.innerHTML='<table class="mo-table"><thead><tr>'
     +'<th>年</th><th>日数</th>'
     +'<th style="color:'+col.gen+'">発電 kWh</th>'
@@ -3696,25 +3777,25 @@ function renderYrTable(){
         ?'<span style="color:#f59e0b;font-weight:600">'+r.days+'<sup>⚠</sup></span>'
         :r.isCurrent?'<span style="color:var(--text2)">'+r.days+'…</span>':r.days;
       return '<tr style="'+ws+'">'
-        +'<td>'+r.yr+'年'+(r.isCurrent?' <span style="font-size:.6rem;color:var(--text2)">(今年)</span>':'')+'</td>'
+        +'<td>'+r.yr+'年'+(r.isCurrent?' <span style="font-size:.6rem;color:var(--text2)">(今年)</span>':'')+preTag(r,'入居年')+'</td>'
         +'<td style="text-align:right">'+dayLbl+'</td>'
         +'<td style="color:'+col.gen+'">'+r.gen.toFixed(1)+'</td>'
-        +'<td style="color:'+col.sell+'">'+r.sell.toFixed(1)+'</td>'
-        +'<td style="color:'+col.buy+'">'+r.buy.toFixed(1)+'</td>'
-        +'<td style="color:'+col.con+'">'+r.con.toFixed(1)+'</td>'
-        +'<td style="color:'+col.con+'">'+r.self.toFixed(1)+'</td>'
-        +'<td>'+r.jikaSho+'%</td><td>'+r.jikyu+'%</td><td>'+r.genCover+'%</td><td>'+r.sellRatio+'%</td>'
+        +'<td style="color:'+col.sell+'">'+(r.pre?'—':r.sell.toFixed(1))+'</td>'
+        +'<td style="color:'+col.buy+'">'+(r.pre?'—':r.buy.toFixed(1))+'</td>'
+        +'<td style="color:'+col.con+'">'+(r.pre?'—':r.con.toFixed(1))+'</td>'
+        +'<td style="color:'+col.con+'">'+(r.pre?'—':r.self.toFixed(1))+'</td>'
+        +'<td>'+pc(r.jikaSho)+'</td><td>'+pc(r.jikyu)+'</td><td>'+pc(r.genCover)+'</td><td>'+pc(r.sellRatio)+'</td>'
         +'</tr>';
     }).join('')
     +'</tbody>'
     +'<tfoot><tr>'
     +'<td>合計</td><td style="color:var(--text2)">—</td>'
     +'<td style="color:'+col.gen+'">'+tG.toFixed(1)+'</td>'
-    +'<td style="color:'+col.sell+'">'+tS.toFixed(1)+'</td>'
-    +'<td style="color:'+col.buy+'">'+tB.toFixed(1)+'</td>'
-    +'<td style="color:'+col.con+'">'+tC.toFixed(1)+'</td>'
-    +'<td style="color:'+col.con+'">'+tSelf.toFixed(1)+'</td>'
-    +'<td>'+tJikaSho+'%</td><td>'+tJikyu+'%</td><td>'+tGenCover+'%</td><td>'+tSellR+'%</td>'
+    +'<td style="color:'+col.sell+'">'+(anyL?tS.toFixed(1):'—')+'</td>'
+    +'<td style="color:'+col.buy+'">'+(anyL?tB.toFixed(1):'—')+'</td>'
+    +'<td style="color:'+col.con+'">'+(anyL?tC.toFixed(1):'—')+'</td>'
+    +'<td style="color:'+col.con+'">'+(anyL?tSelf.toFixed(1):'—')+'</td>'
+    +'<td>'+pc(tJikaSho)+'</td><td>'+pc(tJikyu)+'</td><td>'+pc(tGenCover)+'</td><td>'+pc(tSellR)+'</td>'
     +'</tr></tfoot></table>';
 }
 
@@ -3733,11 +3814,12 @@ function renderTrendEffChart(){
   document.getElementById('trend-eff-title').textContent='自家消費率・自給率・発電カバー率・売電比率（'+GL[trendEffGran]+' %）';
   if(trendEffGran==='year'){
     const yrs=years();
-    drawEffLines(el, legEl, yrs.map(y=>efficiencyFromTotals(periodTotals(yrDates(y)))), yrs, yrs.map(y=>y+'年'), {ptW:60, r:3.5});
+    const has=y=>lifeDates(yrDates(y)).length>0;
+    drawEffLines(el, legEl, yrs.map(y=>has(y)?efficiencyFromTotals(periodTotals(yrDates(y))):null), yrs, yrs.map(y=>y+'年'), {ptW:60, r:3.5, preN:yrs.filter(y=>!has(y)).length});
   } else if(trendEffGran==='month'){
     const ms=months();
-    drawEffLines(el, legEl, ms.map(ym=>efficiencyFromTotals(periodTotals(moDates(ym)))),
-      ms.map((ym,i)=>(i===0||ym.endsWith('-01')) ? ym.slice(2,4)+'/'+(+ym.slice(5)) : +ym.slice(5)+'月'), ms, {rotate:true});
+    drawEffLines(el, legEl, ms.map(ym=>moLife(ym).days?efficiencyFromTotals(periodTotals(moDates(ym))):null),
+      ms.map((ym,i)=>(i===0||ym.endsWith('-01')) ? ym.slice(2,4)+'/'+(+ym.slice(5)) : +ym.slice(5)+'月'), ms, {rotate:true, preN:ms.filter(ym=>!moLife(ym).days).length});
   } else {
     // 初日〜最終日を連続で並べ、データのない日は線を途切れさせる
     const ds=dates();
@@ -3746,8 +3828,8 @@ function renderTrendEffChart(){
       for(let d=new Date(ds[0]+'T00:00:00'), end=new Date(ds[ds.length-1]+'T00:00:00'); d<=end; d.setDate(d.getDate()+1))
         all.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
     }
-    drawEffLines(el, legEl, all.map(dk=>has.has(dk)?efficiencyFromTotals(periodTotals([dk])):null),
-      all.map((dk,i)=>(i===0||dk.endsWith('-01')) ? dk.slice(2,4)+'/'+(+dk.slice(5,7)) : ''), all, {ptW:8, r:1.5});
+    drawEffLines(el, legEl, all.map(dk=>has.has(dk)&&!isPre(dk)?efficiencyFromTotals(periodTotals([dk])):null),
+      all.map((dk,i)=>(i===0||dk.endsWith('-01')) ? dk.slice(2,4)+'/'+(+dk.slice(5,7)) : ''), all, {ptW:8, r:1.5, preN:all.filter(isPre).length});
   }
   el.scrollLeft=el.scrollWidth; // 最新側を表示
 }
@@ -3813,6 +3895,8 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
   });
 });
 
+document.getElementById('set-movein').addEventListener('change', e=>setMoveIn(e.target.value));
+
 // 最新月・最新年へ戻る（タブ再タップ／↺ラベル）
 function goLatest(tab){
   if(tab==='heat'||tab==='monthly'){
@@ -3860,7 +3944,7 @@ document.getElementById('dlabel').addEventListener('click',()=>{
 // ================================================================
 const PROF = { profMode:'con', profCmp:'all', profPeriod:'12m', shiftGrp:'all' };
 function profDates(){
-  const ds=dates();
+  const ds=lifeDates(dates()); // 生活パターンの分析なので入居後のみ
   if(PROF.profPeriod==='all' || !ds.length) return ds;
   if(PROF.profPeriod==='12m'){
     const last=new Date(ds[ds.length-1]+'T00:00:00'); last.setFullYear(last.getFullYear()-1);
@@ -4122,6 +4206,7 @@ function _signOut() { _fbSignOut(); }
 function _openSettings(){
   const cfg = _loadConfig();
   document.getElementById('settings-config-input').value = cfg ? JSON.stringify(cfg, null, 2) : '';
+  document.getElementById('set-movein').value = MOVE_IN || '';
   document.getElementById('set-fb-sum').textContent = 'Firebase 設定' + (cfg?.projectId ? '（'+cfg.projectId+'）' : '');
   const m = document.getElementById('settings-modal');
   m.style.display = 'flex';
@@ -4231,6 +4316,12 @@ async function _initFirebase(cfg){
     }
   };
 
+  // 居住開始日は目次ドキュメントに保存（端末間で共有）
+  _fbSaveMoveIn = async (v) => {
+    _lastWriteAt = Date.now();
+    await setDoc(metaRef, { moveIn: v || null }, { merge: true });
+  };
+
   // 全ドキュメント削除
   _fbClear = async () => {
     _lastWriteAt = Date.now();
@@ -4238,6 +4329,7 @@ async function _initFirebase(cfg){
     const batch = writeBatch(db);
     snap.docs.forEach(d => { if(d.id.startsWith(DOC_PREFIX) || d.id===META_ID) batch.delete(d.ref); });
     await batch.commit();
+    if(MOVE_IN) await setDoc(metaRef, { moveIn: MOVE_IN }, { merge: true }); // 居住開始日は残す
     if(cdb) await _idbClear(cdb).catch(()=>{});
   };
 
@@ -4269,11 +4361,12 @@ async function _initFirebase(cfg){
             months0[ym]=ts;
             return { ym, ts, granularity:data.granularity||null, slots:data.slots||{} };
           });
-          if(recs.length) await setDoc(metaRef, { months: months0 });
+          if(recs.length) await setDoc(metaRef, { months: months0 }, { merge: true });
           if(cdb){ await _idbClear(cdb).catch(()=>{}); await _idbPut(cdb, recs).catch(()=>{}); }
           _syncStatus(`✓ 同期済み（${recs.length}か月を取得）`, true);
         }else{
           const meta = metaSnap.data().months || {};
+          if('moveIn' in metaSnap.data()) setMoveIn(metaSnap.data().moveIn, true);
           const byYm = Object.fromEntries(cached.map(r=>[r.ym,r]));
           const stale = Object.keys(meta).filter(ym => !byYm[ym] || byYm[ym].ts < meta[ym]);
           const gone  = cached.map(r=>r.ym).filter(ym => !(ym in meta));
