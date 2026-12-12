@@ -1,10 +1,10 @@
 <!--
   @tool      光熱費ダッシュボード
-  @version   v02_2026-11-17.6
+  @version   v02_2026-12-11
   @changelog
-    v02_2026-11-17.4 - サービス別の合計行を前年同期比較に変更（今年の最終入力月までで前年と比較）
     v02_2026-11-17.5 - サンプルデータに2025年度（9月まで）と水道の請求月ズレを追加
     v02_2026-11-17.6 - 記録タブに金額／使用量の表示切替を追加
+    v02_2026-12-11   - 設定に「固定費」を追加（月額・開始月・終了月を指定して毎月「その他」に自動計上）
 -->
 <!DOCTYPE html>
 <html lang="ja" data-theme="light">
@@ -179,6 +179,11 @@ table.tbl td.mo{color:var(--text2);font-size:12px;}
 .set-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
 .set-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);gap:8px;font-size:14px;}
 .set-row.last,.set-row:last-child{border-bottom:none;}
+.fx-note{display:block;font-size:10px;font-weight:400;color:var(--text3);line-height:1.2;}
+.fx-form{border-top:1px solid var(--border);padding-top:12px;margin-top:4px;}
+.fx-form .btns{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px;}
+.fx-form .btns .btn.danger{margin-right:auto;}
+.fx-info{background:var(--bg3);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text2);margin-bottom:12px;}
 .set-details{margin-top:10px;border-top:1px solid var(--border);padding-top:10px;}
 .set-details summary{cursor:pointer;}
 .set-details textarea{height:120px;margin-top:8px;font-family:monospace;font-size:12px;}
@@ -348,6 +353,10 @@ table.tbl td.mo{color:var(--text2);font-size:12px;}
       </div>
     </div>
     <div class="card">
+      <div class="card-title">固定費 <span class="muted">毎月「その他」に自動で計上</span></div>
+      <div id="set-fixed"></div>
+    </div>
+    <div class="card">
       <div class="card-title">データ</div>
       <div class="set-row"><div>CSVエクスポート<div class="muted">全期間の記録をCSVで保存</div></div><button class="btn sm" onclick="_exportCSV()">エクスポート</button></div>
       <div class="set-row last"><div>CSVインポート<div class="muted">既存データとマージ（同年月・同種別は上書き）</div></div><button class="btn sm" onclick="_importCSVClick()">インポート</button></div>
@@ -360,7 +369,7 @@ table.tbl td.mo{color:var(--text2);font-size:12px;}
 <div id="toast"></div>
 <script>
 // ── Config ────────────────────────────────────────────────────────
-const APP_VERSION = 'v02_2026-11-17.6';
+const APP_VERSION = 'v02_2026-12-11';
 const CONFIG_KEY = 'firebase-config-v1';
 const THEME_KEY  = 'utilities-theme';
 
@@ -398,7 +407,7 @@ function _parseFirebaseConfig(text) {
 // ── State ─────────────────────────────────────────────────────────
 let isSampleMode = false;
 let _isDirty = false; // 未保存変更あり
-let remoteData   = { electricity: [], gas: [], water: [], others: [] };
+let remoteData   = { electricity: [], gas: [], water: [], others: [], fixed: [] };
 let _lastWriteAt = 0;
 let currentTab   = 'dashboard';
 let historyType  = 'all';
@@ -587,6 +596,10 @@ function _generateSampleData() {
   {year:2025,month:5,amount:5240,m3:23,memo:'契約変更で請求月が変更'},
   {year:2025,month:7,amount:4980,m3:21,memo:''},
   {year:2025,month:9,amount:5350,m3:24,memo:''}
+  ],
+    // 月額固定費（その他として自動計上）
+    fixed: [
+  {id:'s1', label:'太陽光 月額', amount:1100, start:'2025-04', end:''}
   ]
   };
 }
@@ -643,6 +656,16 @@ function _delOther(year, month, label) {
 function _getOthers(year, month) {
   return remoteData.others.filter(r => r.year===year && r.month===month);
 }
+// 月額固定費: remoteData.fixed = [{id, label, amount, start:'YYYY-MM', end:'YYYY-MM'|''}]（end 空欄は継続中）
+// 「その他」として合計に加算する。まだ来ていない月には計上しない
+function _fixedItemsFor(year, month) {
+  const k = _mk(year, month);
+  if (k > _todayJST()) return [];
+  return (remoteData.fixed || []).filter(f => f.start && k >= f.start && (!f.end || k <= f.end));
+}
+function _fixedFor(year, month) { return _fixedItemsFor(year, month).reduce((s,f) => s + (+f.amount || 0), 0); }
+// その他の月合計（記録＋固定費）
+function _otherTotal(year, month) { return _getOthers(year, month).reduce((s,r) => s + (r.amount || 0), 0) + _fixedFor(year, month); }
 
 // ── Toast ─────────────────────────────────────────────────────────
 function _toast(msg) {
@@ -765,7 +788,7 @@ function _renderSummaryCards(fy) {
   months.forEach(m => {
     const [y,mo] = m.split('-');
     SERVICES.forEach(s => { grandTotal += _get(s.key,+y,+mo)?.amount||0; });
-    othersTotal += _getOthers(+y,+mo).reduce((s,r)=>s+(r.amount||0),0);
+    othersTotal += _otherTotal(+y,+mo);
   });
   grandTotal += othersTotal;
   html += `<div class="kpi">
@@ -1134,7 +1157,7 @@ function _renderMonthlyChart() {
   const labels = months.map(m => { const [y,mo]=m.split('-'); return `${y.slice(2)}/${mo}`; });
 
   const getAmt = (type, m) => { const [y,mo]=m.split('-'); return _get(type,+y,+mo)?.amount??null; };
-  const getOth = m => { const [y,mo]=m.split('-'); return _getOthers(+y,+mo).reduce((s,r)=>s+(r.amount||0),0)||null; };
+  const getOth = m => { const [y,mo]=m.split('-'); return _otherTotal(+y,+mo)||null; };
   // 指定したサービスキー群だけを対象に前年同月の合計金額を算出（1件もデータが無い月はnull）
   // 凡例クリックで今年側の表示/非表示が変わった際、前年ラインも同じ内訳で再計算するために関数化
   const ALL_SVC_KEYS = ['electricity','gas','water','others'];
@@ -1145,7 +1168,7 @@ function _renderMonthlyChart() {
       let total = 0, has = false;
       keys.forEach(k => {
         if (k === 'others') {
-          const oth = _getOthers(py, pmo).reduce((s,r)=>s+(r.amount||0),0);
+          const oth = _otherTotal(py, pmo);
           if (oth) { total += oth; has = true; }
         } else {
           const r = _get(k, py, pmo);
@@ -1284,7 +1307,7 @@ function _renderAnnualChart() {
   };
   const sumOtherFY = fy => {
     let t=0;
-    _fiscalMonths(fy).forEach(m=>{ const [y,mo]=m.split('-'); t+=_getOthers(+y,+mo).reduce((s,r)=>s+(r.amount||0),0); });
+    _fiscalMonths(fy).forEach(m=>{ const [y,mo]=m.split('-'); t+=_otherTotal(+y,+mo); });
     return t||null;
   };
 
@@ -1393,7 +1416,8 @@ function _renderHistory() {
     const gRec = _get('gas',         year, month);
     const wRec = _get('water',       year, month);
     const oRecs = _getOthers(year, month);
-    const oTotal = oRecs.reduce((s,r) => s+(r.amount||0), 0);
+    const oFixed = _fixedFor(year, month);
+    const oTotal = oRecs.reduce((s,r) => s+(r.amount||0), 0) + oFixed;
 
     const fmtCell = (rec, type) => {
       if (isFuture) return `<td class="future">—</td>`;
@@ -1412,7 +1436,7 @@ function _renderHistory() {
     const fmtOther = () => {
       if (isFuture) return `<td class="future">—</td>`;
       if (!oTotal) return `<td class="na" onclick="_openInputModal(${year},${month},'others')">—</td>`;
-      return `<td class="has" onclick="_openInputModal(${year},${month},'others')" style="color:var(--c-other)">¥${oTotal.toLocaleString()}</td>`;
+      return `<td class="has" onclick="_openInputModal(${year},${month},'others')" style="color:var(--c-other)">¥${oTotal.toLocaleString()}${oFixed ? '<span class="fx-note">固定費込</span>' : ''}</td>`;
     };
 
     html += `<tr${isCurrent?' class="cur"':''}>
@@ -1438,7 +1462,9 @@ function _openInputModal(year, month, type) {
   if (type === 'others') {
     const recs = _getOthers(year, month);
     const r = recs.length > 0 ? recs[0] : {};
-    bodyHtml = `
+    const fx = _fixedItemsFor(year, month);
+    const fxInfo = fx.length ? `<div class="fx-info">この月の固定費（自動計上）: ${fx.map(f => _esc(f.label) + ' ¥' + (+f.amount).toLocaleString()).join('、')}<br>ここには固定費以外を入力してください</div>` : '';
+    bodyHtml = fxInfo + `
       <div class="fld"><label>金額（円）</label><input type="number" inputmode="numeric" id="mi-amount" value="${r.amount??''}" placeholder="3000"></div>
       <div class="fld"><label>内容</label><input type="text" id="mi-label" value="${_esc(r.label??'')}" placeholder="例: 灯油20L"></div>
       <div class="fld"><label>メモ</label><textarea id="mi-memo" rows="2">${_esc(r.memo??'')}</textarea></div>`;
@@ -1679,9 +1705,71 @@ let _fbUser = null;   // ログイン中のユーザー（設定画面の表示�
 
 function _openSettings() {
   _renderCloud();
+  _fixedEditing = null; _renderFixed();
   document.getElementById('set-theme').value = document.documentElement.dataset.theme || 'light';
   document.getElementById('set-period').value = periodStart === 1 ? 'calendar' : 'fiscal';
   document.getElementById('settingsModal').classList.add('show');
+}
+// ── 固定費（設定） ──
+let _fixedEditing = null; // null=一覧, 'new'=追加, id=編集
+const _ymLabel = k => k ? k.replace('-', '/') : '';
+function _renderFixed() {
+  const el = document.getElementById('set-fixed');
+  if (!el) return;
+  const list = remoteData.fixed || [];
+  let html = list.map(f => `<div class="set-row">
+      <div>${_esc(f.label)}<div class="muted">¥${(+f.amount).toLocaleString()}/月 ・ ${_ymLabel(f.start)}〜${_ymLabel(f.end)}${f.end ? '' : '（継続中）'}</div></div>
+      <button class="btn sm" onclick="_editFixed('${f.id}')">編集</button>
+    </div>`).join('');
+  if (!list.length) html = '<div class="muted" style="padding:4px 0 10px">登録なし（例: 太陽光の月額料金）</div>';
+  if (_fixedEditing === null) {
+    html += `<div class="set-row last"><div></div><button class="btn sm" onclick="_editFixed('new')">＋ 追加</button></div>`;
+  } else {
+    const f = list.find(x => x.id === _fixedEditing) || { label:'', amount:'', start:_todayJST(), end:'' };
+    html += `<div class="fx-form">
+      <div class="fld"><label>内容</label><input type="text" id="fx-label" value="${_esc(f.label)}" placeholder="例: 太陽光 月額"></div>
+      <div class="fld"><label>月額（円）</label><input type="number" inputmode="numeric" id="fx-amount" value="${f.amount}" placeholder="1100"></div>
+      <div class="fld-row">
+        <div class="fld"><label>開始月</label><input type="month" id="fx-start" value="${f.start}" placeholder="2025-11"></div>
+        <div class="fld"><label>終了月（空欄＝継続中）</label><input type="month" id="fx-end" value="${f.end || ''}" placeholder="2027-03"></div>
+      </div>
+      <div class="btns">
+        ${_fixedEditing !== 'new' ? `<button class="btn sm danger" onclick="_deleteFixed('${f.id}')">削除</button>` : ''}
+        <button class="btn sm" onclick="_editFixed(null)">キャンセル</button>
+        <button class="btn sm primary" onclick="_saveFixed()">保存</button>
+      </div>
+    </div>`;
+  }
+  el.innerHTML = html;
+}
+function _editFixed(id) { _fixedEditing = id; _renderFixed(); }
+async function _saveFixed() {
+  if (isSampleMode) { _toast('サンプルモードでは保存できません'); return; }
+  const label  = document.getElementById('fx-label').value.trim();
+  const amount = parseFloat(document.getElementById('fx-amount').value);
+  const start  = document.getElementById('fx-start').value.trim();
+  const end    = document.getElementById('fx-end').value.trim();
+  const ym = /^\d{4}-(0[1-9]|1[0-2])$/;
+  if (!label) { _toast('内容を入力してください'); return; }
+  if (isNaN(amount) || amount <= 0) { _toast('月額を入力してください'); return; }
+  if (!ym.test(start)) { _toast('開始月を入力してください（例: 2025-11）'); return; }
+  if (end && !ym.test(end)) { _toast('終了月の形式が正しくありません（例: 2027-03）'); return; }
+  if (end && end < start) { _toast('終了月は開始月以降にしてください'); return; }
+  const list = remoteData.fixed || (remoteData.fixed = []);
+  const item = { id: _fixedEditing === 'new' ? Date.now().toString(36) : _fixedEditing, label, amount, start, end };
+  const i = list.findIndex(x => x.id === item.id);
+  if (i >= 0) list[i] = item; else list.push(item);
+  await _fbSave();
+  _toast('保存しました');
+  _fixedEditing = null; _renderFixed(); _rerenderCurrent();
+}
+async function _deleteFixed(id) {
+  if (isSampleMode) { _toast('サンプルモードでは削除できません'); return; }
+  if (!confirm('この固定費を削除しますか？（過去の月の合計からも除かれます）')) return;
+  remoteData.fixed = (remoteData.fixed || []).filter(x => x.id !== id);
+  await _fbSave();
+  _toast('削除しました');
+  _fixedEditing = null; _renderFixed(); _rerenderCurrent();
 }
 function _closeSettings() { document.getElementById('settingsModal').classList.remove('show'); }
 function _renderCloud() {
@@ -1758,7 +1846,7 @@ async function _initFirebase(cfg) {
       if (Date.now()-_lastWriteAt<1500) return;
       if (snap.exists()) {
         const d=snap.data();
-        remoteData={electricity:d.electricity||[],gas:d.gas||[],water:d.water||[],others:d.others||[]};
+        remoteData={electricity:d.electricity||[],gas:d.gas||[],water:d.water||[],others:d.others||[],fixed:d.fixed||[]};
       }
       _rerenderCurrent();
     });
