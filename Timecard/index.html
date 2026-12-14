@@ -426,6 +426,9 @@ label:first-child{margin-top:0;}
 .work-corner{position:sticky;left:0;top:0;z-index:5;}
 .work-day-label{position:sticky;left:0;z-index:2;background:var(--bg3);color:var(--text2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;}
 .work-day-label.sun{color:var(--danger)}.work-day-label.sat{color:var(--accent)}.work-day-label.hol{color:var(--warn)}
+.work-day-label.lv-paid{background:linear-gradient(rgba(245,166,35,.3),rgba(245,166,35,.3)),var(--bg3)}
+.work-day-label.lv-half,.work-day-label.lv-hourly{background:linear-gradient(rgba(245,166,35,.13),rgba(245,166,35,.13)),var(--bg3)}
+.work-day-label.lv-comp{background:linear-gradient(rgba(155,126,222,.28),rgba(155,126,222,.28)),var(--bg3)}
 .work-cell{background:transparent;cursor:pointer;min-width:22px;touch-action:pan-x pan-y;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:rgba(255,255,255,.82);text-shadow:0 1px 2px rgba(0,0,0,.35);overflow:hidden;}
 .work-cell:hover{outline:1px solid var(--accent);outline-offset:-1px;}
 .work-cell.range-start{outline:2px solid var(--warn);outline-offset:-2px;box-shadow:inset 0 0 0 999px rgba(245,166,35,.10);}
@@ -1253,7 +1256,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v11_2026-12-09';
+const APP_VERSION = 'v12_2026-12-14';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -2033,9 +2036,9 @@ function renderHeatmap(y, m, data) {
   const breakColor = dk ? 'rgba(90,95,122,.5)'   : 'rgba(156,163,175,.45)';
   const weekendBg  = dk ? 'rgba(255,255,255,.03)' : 'rgba(0,0,0,.03)';
   const todayBg    = dk ? 'rgba(79,142,247,.1)'   : 'rgba(37,99,235,.07)';
-  const paidBg     = dk ? 'rgba(62,207,142,.1)'   : 'rgba(22,163,74,.08)';
+  const paidBg     = dk ? 'rgba(245,166,35,.14)'  : 'rgba(245,166,35,.12)';
   const compBg     = dk ? 'rgba(124,92,191,.12)'  : 'rgba(124,92,191,.08)';
-  const halfBg     = dk ? 'rgba(79,142,247,.1)'   : 'rgba(37,99,235,.07)';
+  const halfBg     = dk ? 'rgba(245,166,35,.06)'  : 'rgba(245,166,35,.05)';
   const holBg      = dk ? 'rgba(245,166,35,.1)'   : 'rgba(245,166,35,.08)';
   const todayStr   = toDateStr(new Date());
 
@@ -2138,9 +2141,9 @@ function renderHeatmap(y, m, data) {
     const lblColor = dow === 0 ? (dk?'#e05252':'#dc2626')
       : dow === 6   ? '#4f8ef7'
       : isHol       ? (dk?'#f5a623':'#d97706')
-      : isPaid      ? (dk?'#3ecf8e':'#16a34a')
+      : isPaid      ? (dk?'#f5a623':'#d97706')
       : isComp      ? (dk?'#a07fd4':'#7c5cbf')
-      : isHalf      ? '#4f8ef7'
+      : isHalf      ? (dk?'#f5a623':'#d97706')
       : labelColor;
     ctxL.fillStyle = lblColor;
     ctxL.font = 'bold 9px sans-serif';
@@ -2427,10 +2430,10 @@ function renderDayList(y,m,data){
   const dim=new Date(y,m,0).getDate(),today=toDateStr(new Date()),el=document.getElementById('day-list');
   const dn=['日','月','火','水','木','金','土'];
   const leaveStyle={
-    paid:  {label:'有給',bg:'rgba(62,207,142,.15)',color:'var(--success)'},
+    paid:  {label:'有給',bg:'rgba(245,166,35,.18)',color:'var(--warn)'},
     comp:  {label:'代休',bg:'rgba(124,92,191,.15)',color:'#a07fd4'},
-    half:  {label:'半日',bg:'rgba(79,142,247,.15)',color:'var(--accent)'},
-    hourly:{label:'時間休',bg:'rgba(245,166,35,.15)',color:'var(--warn)'},
+    half:  {label:'半日',bg:'rgba(245,166,35,.08)',bb:'rgba(245,166,35,.2)',color:'var(--warn)'},
+    hourly:{label:'時間休',bg:'rgba(245,166,35,.08)',bb:'rgba(245,166,35,.2)',color:'var(--warn)'},
   };
   el.innerHTML='';
   for(let d=1;d<=dim;d++){
@@ -2472,7 +2475,7 @@ function renderDayList(y,m,data){
     }
 
     // 休暇バッジ
-    const badge=ls?`<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:${ls.bg};color:${ls.color};margin-right:4px;">${ls.label}</span>${obj?.fromSched?'<span style="font-size:10px;color:var(--text3);margin-right:4px;">予定から</span>':''}`:'';
+    const badge=ls?`<span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:${ls.bb||ls.bg};color:${ls.color};margin-right:4px;">${ls.label}</span>${obj?.fromSched?'<span style="font-size:10px;color:var(--text3);margin-right:4px;">予定から</span>':''}`:'';
     // テレワークバッジ（実績: 青塗り / 予定のみ: 薄・破線枠）
     const remoteBadge=obj?.remote
       ?`<span style="display:inline-block;padding:2px 6px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(79,142,247,.12);color:var(--accent);margin-right:4px;">🏠</span>`
@@ -3226,6 +3229,8 @@ function renderWorkGrid(){
     const ds=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;const dow=new Date(ds+'T00:00:00').getDay();
     const label=document.createElement('div');
     label.className='work-day-label '+(dow===0?'sun':dow===6?'sat':isHoliday(ds)?'hol':'')+(ds===today?' today-row':'')+(workSummaryDay===d?' selected-day':'');
+    const dlv=getDay(ds)?.leave;const dlvName={paid:'有給',comp:'代休',half:'半日休',hourly:'時間休'}[dlv];
+    if(dlvName){label.classList.add('lv-'+dlv);label.title=dlvName;}
     label.textContent=String(d).padStart(2,'0');label.addEventListener('click',()=>setWorkSummaryDay(workSummaryDay===d?null:d));grid.appendChild(label);
     const arr=logs[String(d)]||[];
     for(let s=0;s<120;s++){
