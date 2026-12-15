@@ -488,7 +488,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-15.3';
+const APP_VERSION = 'v09_2026-12-15.4';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -975,7 +975,7 @@ function insLine(r){
   if(!r) return '';
   const base = r.lim ? `${fmt(Math.round(r.km))} / ${fmt(r.lim)} km` : `${fmt(Math.round(r.km))} km`;
   if(r.done) return `実績 ${base}` + (r.lim ? (r.km>r.lim ? `（${fmt(Math.round(r.km-r.lim))} km 超過）` : '（区分内）') : '');
-  return `走行中 ${base}` + (r.pred!=null ? `・予測 ${fmt(Math.round(r.pred))} km` : '');
+  return `走行中 ${fmt(Math.round(r.km))} km` + (r.pred!=null ? `・予測 ${fmt(Math.round(r.pred))}${r.lim?' / '+fmt(r.lim):''} km` : r.lim ? `・上限 ${fmt(r.lim)} km` : '');
 }
 // 保険年度の走行距離と満期までの予測（現在のペースで延長）
 function insKpi(pts){
@@ -1189,7 +1189,7 @@ function renderReminders(){
   const addDl = (cat, date, open, note, right) => { if(!byCat[cat] || byCat[cat].date < date) byCat[cat] = {open, name:`${cat} ${suffix(cat)}`, note, date, right}; };
   // 任意保険は残り日数の下（右の列）に、契約の走行距離／区分と満期までの予測
   const insRight = c => { const r = /任意保険/.test(c.category||'') ? insResult(c) : null; if(!r || r.done) return null;
-    return [(r.lim ? `${fmt(Math.round(r.km))} / ${fmt(r.lim)} km` : `走行 ${fmt(Math.round(r.km))} km`), r.pred!=null ? `<span style="${insOver(r)?'color:var(--danger,#dc2626);font-weight:600':''}">予測 ${fmt(Math.round(r.pred))} km</span>` : ''].filter(Boolean); };
+    return [`走行 ${fmt(Math.round(r.km))} km`, r.pred!=null ? `<span style="${insOver(r)?'color:var(--danger,#dc2626);font-weight:600':''}">予測 ${fmt(Math.round(r.pred))}${r.lim?' / '+fmt(r.lim):''} km</span>` : (r.lim ? `上限 ${fmt(r.lim)} km` : '')].filter(Boolean); };
   V.costs.forEach(c=>{ if(c.until) addDl(c.category, c.until, `openCostSheet('${c.id}')`, c.title||'', insRight(c)); });
   V.maint.forEach(m=>(m.items||[]).forEach(it=>{ if(it.until) addDl(it.category, it.until, `openMaintSheet('${m.id}')`, `${m.category}時`); }));
   Object.values(byCat).forEach(x=>dl.push(x));
