@@ -486,7 +486,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-10.9';
+const APP_VERSION = 'v09_2026-12-15';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -1155,7 +1155,9 @@ function renderReminders(){
   Object.values(latest).forEach(m=>{
     if(m.category==='車検') return;
     if(!m.nextDate && num(m.nextOdo)==null) return;
-    gd.push({open:`openMaintSheet('${m.parentId||m.id}')`, name:m.category, note:m.title||'', date:m.nextDate||'',
+    // タイヤの装着記録は、記録の内容（今回の作業）ではなく次にする履き替え（反対の季節）を表示
+    const ts = tireOf(m).season, note = ts==='夏' ? '冬タイヤに交換' : ts==='冬' ? '夏タイヤに交換' : m.title||'';
+    gd.push({open:`openMaintSheet('${m.parentId||m.id}')`, name:m.category, note, date:m.nextDate||'',
       days: m.nextDate ? daysBetween(today, m.nextDate) : null,
       km: num(m.nextOdo)!=null && cur ? num(m.nextOdo)-cur.odo : null, odo:num(m.nextOdo)});
   });
