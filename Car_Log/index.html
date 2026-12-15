@@ -226,7 +226,9 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 .rm-sec:first-child{margin-top:0;}
 .rm-date{display:flex;justify-content:space-between;align-items:center;padding:8px 0 2px;border-top:1px solid var(--border);font-size:12px;color:var(--text2);font-weight:600;}
 .rm-sec + .rm-date{border-top:none;}
-.rm-item{padding:4px 0 6px 12px;font-size:13px;cursor:pointer;}
+.rm-item{padding:4px 0 6px 12px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;}
+.rm-item .rm-l{min-width:0;}
+.rm-item .rm-r{text-align:right;font-size:12px;color:var(--text2);white-space:nowrap;}
 .rm-item .rm-sub{font-size:11px;color:var(--text2);}
 .due-past{color:var(--text3);}
 .due-over{color:var(--danger);} .due-soon{color:var(--warn);} .due-ok{color:var(--success);}
@@ -486,7 +488,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-15.2';
+const APP_VERSION = 'v09_2026-12-15.3';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -954,13 +956,40 @@ function insuranceTerm(){
   else { const d=new Date(t0); d.setFullYear(d.getFullYear()+1); t1 = d.getTime()-DAY_MS; }
   return {t0, t1, rec:c};
 }
+// 任意保険の契約ごとの走行距離: 契約の開始ODO（申告値）から、次の契約の開始ODO（なければ現在のODO）まで
+// 今の契約は満期までの予測も（現在のペースで延長）
+function insResult(c){
+  if(num(c.insOdo)==null) return null;
+  const list = V.costs.filter(x=>/任意保険/.test(x.category||'') && x.date && num(x.insOdo)!=null).sort((a,b)=>a.date<b.date?-1:1);
+  const nx = list[list.indexOf(c)+1], lim = num(c.insKm);
+  if(nx) return {done:true, km:Math.max(0, num(nx.insOdo)-num(c.insOdo)), lim};
+  const cur = currentOdo(); if(!cur) return null;
+  const km = Math.max(0, cur.odo - num(c.insOdo));
+  const t0 = dateMs(c.date), now = dateMs(todayStr());
+  let t1; if(c.until && c.until>c.date) t1 = dateMs(c.until); else { const d=new Date(t0); d.setFullYear(d.getFullYear()+1); t1 = d.getTime()-DAY_MS; }
+  const pred = now>=t0 && now<t1 ? km / Math.max(1,(now-t0)/DAY_MS) * ((t1-t0)/DAY_MS+1) : null;
+  return {done:false, km, lim, pred};
+}
+const insOver = r => r && r.lim && (r.done ? r.km : (r.pred ?? r.km)) > r.lim;
+function insLine(r){
+  if(!r) return '';
+  const base = r.lim ? `${fmt(Math.round(r.km))} / ${fmt(r.lim)} km` : `${fmt(Math.round(r.km))} km`;
+  if(r.done) return `実績 ${base}` + (r.lim ? (r.km>r.lim ? `（${fmt(Math.round(r.km-r.lim))} km 超過）` : '（区分内）') : '');
+  return `走行中 ${base}` + (r.pred!=null ? `・予測 ${fmt(Math.round(r.pred))} km` : '');
+}
 // 保険年度の走行距離と満期までの予測（現在のペースで延長）
 function insKpi(pts){
   const ins = insuranceTerm();
   if(!ins || pts.length<2) return kpi('記録数', pts.filter(p=>inYear(p.date)).length, '件');
   const now = dateMs(todayStr()), end = Math.min(now, ins.t1);
-  const done = end>=ins.t0 ? distBetween(pts, ins.t0, end) : 0;
   const f = t=>{ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()}`; };
+  // 契約の開始ODO（申告値）があればそこから数える（契約上の数え方）
+  const ir = insResult(ins.rec);
+  if(ir && !ir.done){
+    const p = ir.pred!=null ? `<span style="${insOver(ir)?'color:var(--danger,#dc2626)':''}">予測 ${fmt(Math.round(ir.pred))}${ir.lim?' / '+fmt(ir.lim):''} km</span>` : `${f(ins.t0)}〜${f(ins.t1)}${ir.lim?`｜区分 ${fmt(ir.lim)} km`:''}`;
+    return kpi('保険年度走行', fmt(Math.round(ir.km)), 'km', p);
+  }
+  const done = end>=ins.t0 ? distBetween(pts, ins.t0, end) : 0;
   let sub;
   if(now>=ins.t1) sub = `${f(ins.t0)}〜${f(ins.t1)}（満了）`;
   else{
@@ -1157,8 +1186,11 @@ function renderReminders(){
   const suffix = c => /保険/.test(c) ? '満期' : /会員|ロードサービス|駐車/.test(c) ? '更新' : '期限';
   // 費用の期限と、車検等の内訳（税・保険料）の満期を区分ごとにまとめ、最新の期限のみ
   const byCat = {};
-  const addDl = (cat, date, open, note) => { if(!byCat[cat] || byCat[cat].date < date) byCat[cat] = {open, name:`${cat} ${suffix(cat)}`, note, date}; };
-  V.costs.forEach(c=>{ if(c.until) addDl(c.category, c.until, `openCostSheet('${c.id}')`, c.title||''); });
+  const addDl = (cat, date, open, note, right) => { if(!byCat[cat] || byCat[cat].date < date) byCat[cat] = {open, name:`${cat} ${suffix(cat)}`, note, date, right}; };
+  // 任意保険は残り日数の下（右の列）に、契約の走行距離／区分と満期までの予測
+  const insRight = c => { const r = /任意保険/.test(c.category||'') ? insResult(c) : null; if(!r || r.done) return null;
+    return [(r.lim ? `${fmt(Math.round(r.km))} / ${fmt(r.lim)} km` : `走行 ${fmt(Math.round(r.km))} km`), r.pred!=null ? `<span style="${insOver(r)?'color:var(--danger,#dc2626);font-weight:600':''}">予測 ${fmt(Math.round(r.pred))} km</span>` : ''].filter(Boolean); };
+  V.costs.forEach(c=>{ if(c.until) addDl(c.category, c.until, `openCostSheet('${c.id}')`, c.title||'', insRight(c)); });
   V.maint.forEach(m=>(m.items||[]).forEach(it=>{ if(it.until) addDl(it.category, it.until, `openMaintSheet('${m.id}')`, `${m.category}時`); }));
   Object.values(byCat).forEach(x=>dl.push(x));
   // メンテの目安（車検以外の次回予定）
@@ -1178,7 +1210,7 @@ function renderReminders(){
     const n = daysBetween(today, d);
     const cls = n<0 ? 'due-over' : n<=30 ? 'due-soon' : 'due-ok';
     return `<div class="rm-date"><span>${d.replace(/-/g,'/')}</span><span class="rm-due ${cls}">${n<0?`${-n}日超過`:`あと${n}日`}</span></div>` +
-      byDate[d].map(x=>`<div class="rm-item" onclick="${x.open}"><div>${esc(x.name)}</div>${x.note?`<div class="rm-sub">${esc(x.note)}</div>`:''}</div>`).join('');
+      byDate[d].map(x=>`<div class="rm-item" onclick="${x.open}"><div class="rm-l"><div>${esc(x.name)}</div>${x.note?`<div class="rm-sub">${esc(x.note)}</div>`:''}</div>${x.right?`<div class="rm-r">${x.right.map(h=>`<div>${h}</div>`).join('')}</div>`:''}</div>`).join('');
   }).join('');
   // 目安: 近い順。過ぎても赤にせず「経過」で控えめに
   const score = it => Math.min(it.days ?? 1e9, it.km!=null ? it.km/30 : 1e9);
@@ -1785,7 +1817,7 @@ function renderCost(){
   $('cost-list').innerHTML = groupedList(hist, c=>{
     const sub = [c.until?`期限 ${c.until}`:'', c.memo].filter(Boolean).join(' · ');
     return `<div class="row ${inYear(c.date)?'':'dim'}" onclick="openCostSheet('${c.id}')">${dateCell(c.date)}
-      <div class="r-main"><div class="r-title"><span class="badge cost">${esc(c.category)}</span>${c.subId?'<span class="badge">定期</span>':''}${esc(c.title||'')}</div><div class="r-sub">${esc(sub)}</div></div>
+      <div class="r-main"><div class="r-title"><span class="badge cost">${esc(c.category)}</span>${c.subId?'<span class="badge">定期</span>':''}${esc(c.title||'')}</div><div class="r-sub">${esc(sub)}</div>${(()=>{ const r = /任意保険/.test(c.category||'') ? insResult(c) : null; return r ? `<div class="r-int" style="${insOver(r)?'color:var(--danger,#dc2626)':''}">${insLine(r)}</div>` : ''; })()}</div>
       <div class="r-right"><div class="r-amt">${yen(num(c.amount))}</div></div></div>`;
   }, g=>yen(g.reduce((s,c)=>s+(num(c.amount)||0),0)));
 }
@@ -1879,10 +1911,15 @@ function openCostSheet(id){
     <div class="fld"><label>内容</label><input type="text" id="c-title" value="${esc(v.title)}" placeholder="例：車両本体、オプション、年間保険料"></div>
     <div class="fld"><label>金額（円）</label><input type="text" inputmode="numeric" id="c-amount" value="${esc(v.amount)}"><div class="hint" id="c-loan-note" style="display:none">車両代を購入時の費用に入れている場合、返済額を入れると二重計上になります。金利・手数料のみ記録してください</div></div>
     <div class="fld" id="c-until-fld"><label>期限・満了日（任意）</label><input type="date" id="c-until" data-opt value="${esc(v.until)}"><div class="hint">任意保険の満期など。ホームに残り日数を表示</div></div>
+    <div class="fld" id="c-ins-fld"><div class="fld-row" style="margin-bottom:0;">
+      <div class="fld" style="margin-bottom:0;"><label>契約の開始ODO（km）</label><input type="text" inputmode="decimal" id="c-insodo" value="${esc(v.insOdo||'')}"></div>
+      <div class="fld" style="margin-bottom:0;"><label>区分の上限（km/年）</label><input type="text" inputmode="numeric" id="c-inskm" value="${esc(v.insKm||'')}"></div>
+    </div><div class="hint">保険証券の申告値（実際の ODO と違っても可）。契約ごとの走行距離を区分と比べます</div></div>
     <div class="fld"><label>メモ</label><textarea id="c-memo">${esc(v.memo)}</textarea></div>
   `, () => {
     const rec = {id:c?.id||uid(), date:$('c-date').value, category:$('c-cat').value, title:$('c-title').value.trim(), amount:$('c-amount').value.trim(), until:$('c-until').value, memo:$('c-memo').value.trim()};
     if(c && c.subId) rec.subId = c.subId;
+    if($('c-ins-fld').style.display!=='none'){ const io=$('c-insodo').value.replace(/,/g,'').trim(), ik=$('c-inskm').value.replace(/,/g,'').trim(); if(io) rec.insOdo = io; if(ik) rec.insKm = ik; }
     if(!rec.date) return '日付を入力してください';
     if(!num(rec.amount)) return '金額を入力してください';
     if(!okAfterRelease(rec.date)) return '保存をやめました';
@@ -1896,13 +1933,18 @@ function openCostSheet(id){
       if(p) $('c-copy-btn').onclick = () => {
         $('c-title').value = p.title||''; $('c-amount').value = p.amount||''; fmtNumInput($('c-amount')); $('c-memo').value = p.memo||'';
         if(p.until){ const [y,m,d] = p.until.split('-'); $('c-until').value = `${+y+1}-${m}-${d}`; $('c-until').dispatchEvent(new Event('change')); }
+        if(p.insKm){ $('c-inskm').value = p.insKm; fmtNumInput($('c-inskm')); }
         toast('前回の内容を写しました');
       };
     };
     $('c-cat').addEventListener('change', copy); copy();
   }
   // 期限欄は任意保険のときだけ（他の区分でも値が入っていれば表示）
-  const untilFld = () => { $('c-until-fld').style.display = $('c-cat').value==='任意保険' || $('c-until').value ? '' : 'none'; };
+  const untilFld = () => {
+    $('c-until-fld').style.display = $('c-cat').value==='任意保険' || $('c-until').value ? '' : 'none';
+    const ins = $('c-cat').value==='任意保険' || $('c-insodo').value || $('c-inskm').value;
+    $('c-ins-fld').style.display = ins ? '' : 'none';
+  };
   $('c-cat').addEventListener('change', untilFld); untilFld();
   const loanNote = () => { $('c-loan-note').style.display = /ローン/.test($('c-cat').value) ? '' : 'none'; };
   $('c-cat').addEventListener('change', loanNote); loanNote();
@@ -2169,7 +2211,10 @@ function buildSample(){
     C.push([at(yy,8,12),'高速・有料道路','帰省',8640,'']);
     C.push([at(yy,12,29),'高速・有料道路','年末帰省',9120,'']);
   }
-  C.filter(c=>c[0]<=today).forEach(([ds,cat,title,amt,until])=>d.costs.push({id:uid(), date:ds, category:cat, title, amount:String(amt), until:until||'', memo:''}));
+  C.filter(c=>c[0]<=today).forEach(([ds,cat,title,amt,until])=>{
+    const ins = cat==='任意保険' ? {insOdo:String(Math.max(+d.info.initialOdo, Math.round(+odoOn(ds)-40))), insKm:'12000'} : {};
+    d.costs.push({id:uid(), date:ds, category:cat, title, amount:String(amt), until:until||'', memo:'', ...ins});
+  });
   // 定期費用: ロードサービス年会費（毎年）とメンテナンスパック月額（毎月）
   d.subs = [
     {id:uid(), category:'ロードサービス・会員', title:'年会費', amount:'4000', cycle:'y', start:at(Y0,6,1), end:'', skip:[]},
