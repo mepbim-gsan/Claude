@@ -488,7 +488,7 @@ table.tbl tr.total td{font-weight:700;border-bottom:none;}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'v09_2026-12-15.5';
+const APP_VERSION = 'v09_2026-12-16';
 const STORAGE_KEY = 'carlog-data-v1';
 const THEME_KEY = 'carlog-theme';
 
@@ -987,6 +987,7 @@ function insLine(r){
   return `${r.before ? `開始前（${+r.before.slice(5,7)}/${+r.before.slice(8)}〜）` : '走行中'} ${fmt(Math.round(r.km))} km` + (r.pred!=null ? `・予測 ${fmt(Math.round(r.pred))}${r.lim?' / '+fmt(r.lim):''} km` : r.lim ? `・上限 ${fmt(r.lim)} km` : '');
 }
 // 保険年度の走行距離と満期までの予測（現在のペースで延長）
+const insLink = h => h.replace('<div class="kpi">', `<div class="kpi kpi-link" onclick="state.costFilter='任意保険';showPage('cost')">`);
 function insKpi(pts){
   const ins = insuranceTerm();
   if(!ins || pts.length<2) return kpi('記録数', pts.filter(p=>inYear(p.date)).length, '件');
@@ -997,7 +998,7 @@ function insKpi(pts){
   const ir = latestIns ? insResult(latestIns) : null;
   if(ir && !ir.done){
     const p = ir.pred!=null ? `<span style="${insOver(ir)?'color:var(--danger,#dc2626)':''}">予測 ${fmt(Math.round(ir.pred))}${ir.lim?' / '+fmt(ir.lim):''} km</span>` : `${f(ins.t0)}〜${f(ins.t1)}${ir.lim?`｜区分 ${fmt(ir.lim)} km`:''}`;
-    return kpi(ir.before ? `保険年度走行（${f(dateMs(ir.before))}開始）` : '保険年度走行', fmt(Math.round(ir.km)), 'km', p);
+    return insLink(kpi(ir.before ? `保険年度走行（${f(dateMs(ir.before))}開始）` : '保険年度走行', fmt(Math.round(ir.km)), 'km', p));
   }
   const done = end>=ins.t0 ? distBetween(pts, ins.t0, end) : 0;
   let sub;
@@ -1006,7 +1007,7 @@ function insKpi(pts){
     const el = Math.max(1, (now-ins.t0)/DAY_MS), tot = (ins.t1-ins.t0)/DAY_MS + 1;
     sub = `予測 ${fmt(done/el*tot)} km｜${f(ins.t1)}`;   // 「ODO ○ km｜日付」と同じく、その日時点の値
   }
-  return kpi('保険年度走行', fmt(done), 'km', sub);
+  return insLink(kpi('保険年度走行', fmt(done), 'km', sub));
 }
 function renderCum(pts){
   const ins = insuranceTerm();
