@@ -766,6 +766,10 @@ label:first-child{margin-top:0;}
         <div class="day-stat"><div class="day-stat-val" id="today-overtime">--</div><div class="day-stat-label">残業(8h超)</div></div>
       </div>
     </div>
+    <div id="prev-dangling-banner" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:12px;border:1px solid var(--warn);background:rgba(245,166,35,.1);font-size:13px;color:var(--text);">
+      <div id="prev-dangling-msg"></div>
+      <button type="button" id="prev-dangling-btn" class="btn btn-primary btn-sm" style="margin-top:8px;"></button>
+    </div>
     <div class="card" id="work-time-card">
       <div class="card-title">出退勤</div>
       <!-- スタンプボタン -->
@@ -1273,7 +1277,7 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v12_2026-12-17';
+const APP_VERSION = 'v12_2026-12-18';
 const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1', PENDING_KEY='timecard-pending-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
@@ -1552,8 +1556,23 @@ function initPunchTab(){
   renderPresetButtons();
 }
 
+// 「今日」として開いた打刻画面のまま日付が変わったら今日へ切り替える（PWAを開いたまま翌日に戻った場合）。前日の継続勤務中（翌6時まで）は切り替えない
+let punchOpenedAsToday=null;
+function rolloverPunchDate(){
+  renderPrevDayDanglingBanner();
+  const today=toDateStr(new Date());
+  const ds=document.getElementById('punch-date')?.value;
+  if(!punchOpenedAsToday||punchOpenedAsToday===today||ds!==punchOpenedAsToday)return;
+  if(isOvernightContinuation(ds,document.getElementById('punch-in').value.trim(),document.getElementById('punch-out').value.trim()))return;
+  initPunchTab();
+  if(document.getElementById('page-month')?.classList.contains('active'))renderMonthTab();
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')rolloverPunchDate();});
+window.addEventListener('focus',rolloverPunchDate);
+setInterval(rolloverPunchDate,60000);
 function loadDateToPunch(ds){
   const today = toDateStr(new Date());
+  punchOpenedAsToday = ds===today ? today : null;
   const dn=['日','月','火','水','木','金','土'];
   const d0 = new Date(ds+'T00:00:00');
   document.getElementById('punch-date').value = ds;
@@ -1565,6 +1584,7 @@ function loadDateToPunch(ds){
   document.getElementById('btn-date-next').style.opacity = ds >= today ? '0.3' : '1';
   selectLeave('normal');
   loadDayToPunch(ds);
+  renderPrevDayDanglingBanner();
 }
 
 function loadHourlyToPunch(d){
@@ -1773,26 +1793,46 @@ function _setPunchLock(locked) {
   if (indicator) indicator.style.display = locked ? 'block' : 'none';
 }
 
-// 前日に開いたままの休憩＋未退勤があれば、休憩開始時刻を退勤時刻として記録するか確認する
-function checkPrevDayDanglingBreak(){
-  const ds=document.getElementById('punch-date').value;
-  if(!ds)return;
+// 前日が「休憩開始のまま退勤未入力」かどうか（該当すれば {prevDs,prevDay,openBreak,t,d}）
+function getPrevDayDangling(ds){
+  if(!ds)return null;
   const d=new Date(ds+'T00:00:00');d.setDate(d.getDate()-1);
   const prevDs=toDateStr(d);
   const prevDay=getDay(prevDs);
-  if(!prevDay||!prevDay.timeIn||prevDay.timeOut)return; // 前日が未出勤 or 既に退勤済みなら対象外
+  if(!prevDay||!prevDay.timeIn||prevDay.timeOut)return null; // 前日が未出勤 or 既に退勤済みなら対象外
   const openBreak=(prevDay.breaks||[]).find(b=>b&&b.start&&!b.end);
-  if(!openBreak)return;
-  const t=openBreak.start;
-  const ok=confirm(`前日(${prevDs})が退勤未入力で、休憩(${formatTime(parseTime(t))}開始)が終了未入力のままです。\nこの休憩開始時刻を前日の退勤時刻として記録しますか？`);
-  if(!ok)return;
-  // 休憩開始時刻で退勤したとみなし、終了未入力の休憩は削除（開始=終了の0分休憩は勤務時間外判定でエラーになるため）
-  const breaks=(prevDay.breaks||[]).filter(b=>b!==openBreak);
-  setDay(prevDs,{...prevDay,timeOut:t,breaks});
-  saveStorage();
-  const key=getMonthKey(d.getFullYear(),d.getMonth()+1);
+  if(!openBreak)return null;
+  return {prevDs,prevDay,openBreak,t:openBreak.start,d};
+}
+// 休憩開始時刻で退勤したとみなし、終了未入力の休憩は削除（開始=終了の0分休憩は勤務時間外判定でエラーになるため）
+function fixPrevDayDangling(x){
+  const breaks=(x.prevDay.breaks||[]).filter(b=>b!==x.openBreak);
+  setDay(x.prevDs,{...x.prevDay,timeOut:x.t,breaks});
+  saveStorageWithNotice();
+  const key=getMonthKey(x.d.getFullYear(),x.d.getMonth()+1);
   if(document.getElementById('page-month').classList.contains('active')&&getMonthKey(currentMonth.getFullYear(),currentMonth.getMonth()+1)===key)renderMonthTab();
-  showWorkToast(`前日の退勤時刻を${formatTime(parseTime(t))}で記録しました`);
+  showToast(`前日の退勤時刻を${formatTime(parseTime(x.t))}で記録しました`);
+  renderPrevDayDanglingBanner();
+}
+// 今日の打刻画面に、前日の未終了（休憩開始のまま退勤未入力）を表示し続ける。前日の継続勤務中（翌6時まで）は出さない
+function renderPrevDayDanglingBanner(){
+  const el=document.getElementById('prev-dangling-banner');if(!el)return;
+  const ds=document.getElementById('punch-date').value;
+  const x=(ds===toDateStr(new Date())&&new Date().getHours()>=OVERNIGHT_LIMIT_HOUR)?getPrevDayDangling(ds):null;
+  if(!x){el.style.display='none';return;}
+  const md=x.prevDs.slice(5).replace('-','/');
+  document.getElementById('prev-dangling-msg').textContent=`前日（${md}）は休憩開始 ${formatTime(parseTime(x.t))} のまま退勤が未入力です`;
+  const btn=document.getElementById('prev-dangling-btn');
+  btn.textContent=`${formatTime(parseTime(x.t))} で前日の退勤にする`;
+  btn.onclick=()=>{const y=getPrevDayDangling(ds);if(y)fixPrevDayDangling(y);};
+  el.style.display='block';
+}
+// 勤務開始ボタン：前日の未終了があれば確認する（キャンセルしても画面上部の表示から直せる）
+function checkPrevDayDanglingBreak(){
+  const x=getPrevDayDangling(document.getElementById('punch-date').value);
+  if(!x)return;
+  const ok=confirm(`前日(${x.prevDs})が退勤未入力で、休憩(${formatTime(parseTime(x.t))}開始)が終了未入力のままです。\nこの休憩開始時刻を前日の退勤時刻として記録しますか？`);
+  if(ok)fixPrevDayDangling(x);
 }
 function autoSavePunch(){
   const ds=document.getElementById('punch-date').value;
@@ -4465,7 +4505,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
       if(urlAction==='in'){
         if(inEl&&!inEl.value){
-          checkPrevDayDanglingBreak();
+          // 起動直後の確認画面はスマホで出ない（キャンセル扱い）ことがあるため、確認は出さず画面上部の表示から直してもらう
           inEl.value=t;
           document.getElementById('stamp-in-time').textContent=formatTime(parseTime(t));
           document.getElementById('stamp-in').classList.add('active');
