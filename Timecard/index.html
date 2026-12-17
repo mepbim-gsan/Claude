@@ -74,13 +74,19 @@ function setupAuth() {
     updateAuthUI(null);
   };
 
+  // 未送信の印：送信前にuidを記録し、最後の送信が完了したら消す。アプリを閉じて送信が途切れた場合は次回ログイン時に端末のデータを再送する
+  let _saveSeq = 0;
   window._saveToFirestore = async (payload) => {
-    if (!auth || !auth.currentUser) return;
+    if (!auth || !auth.currentUser) return false;
+    const seq = ++_saveSeq;
     try {
       const uid = auth.currentUser.uid;
+      localStorage.setItem(PENDING_KEY, uid);
       const ref = doc(db, 'users', uid, 'data', FIRESTORE_DOC);
       await setDoc(ref, payload);
-    } catch(e) { console.error('Firestore write error:', e); }
+      if (seq === _saveSeq) localStorage.removeItem(PENDING_KEY);
+      return true;
+    } catch(e) { console.error('Firestore write error:', e); return false; }
   };
 
   onAuthStateChanged(auth, async user => {
@@ -108,6 +114,16 @@ function setupAuth() {
           if (cachedSettings) payload.settings = cachedSettings;
           await setDoc(ref, payload);
         }
+      } else if (localStorage.getItem(PENDING_KEY) === uid && localStorage.getItem(STORAGE_KEY)) {
+        // 前回クラウドへ送信しきれなかった端末のデータを再送（クラウドの古いデータで上書きされるのを防ぐ）
+        try {
+          const payload = { monthData: JSON.parse(localStorage.getItem(STORAGE_KEY)) };
+          const s = localStorage.getItem(SETTINGS_KEY);
+          if (s) payload.settings = JSON.parse(s);
+          await setDoc(ref, payload);
+          localStorage.removeItem(PENDING_KEY);
+          if (window.showToast) window.showToast('☁ 未送信の記録をクラウドに保存しました');
+        } catch(e) { console.error('Firestore resend error:', e); }
       } else {
         // 既存データあり：未ログイン中に編集があれば確認
         const isDirty = !!localStorage.getItem(DIRTY_KEY);
@@ -153,6 +169,7 @@ function setupAuth() {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(SETTINGS_KEY);
       localStorage.removeItem(DIRTY_KEY);
+      localStorage.removeItem(PENDING_KEY);
       document.getElementById('app').style.display = 'none';
       document.getElementById('authScreen').style.display = 'flex';
       _setPunchLock(false);
@@ -1256,8 +1273,8 @@ label:first-child{margin-top:0;}
 </div>
 
 <script>
-const APP_VERSION = 'v12_2026-12-14';
-const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1';
+const APP_VERSION = 'v12_2026-12-17';
+const STORAGE_KEY='timecard-data-v1', SETTINGS_KEY='timecard-settings-v1', THEME_KEY='timecard-theme-v1', DIRTY_KEY='timecard-dirty-v1', PENDING_KEY='timecard-pending-v1';
 // 予定未入力営業日のデフォルト: 0830-1730、休憩1200-1300 → 実労働7.5h
 const DEFAULT_WORK_MINS = 7.5 * 60; // 450分
 const DEFAULT_WORK_IN   = '0830';
@@ -1335,9 +1352,18 @@ window._applyRemoteState = function(data) {
 };
 function saveStorage(){
   localStorage.setItem(STORAGE_KEY,JSON.stringify(monthData));
-  if(window._saveToFirestore) window._saveToFirestore({monthData, settings});
-  else localStorage.setItem(DIRTY_KEY,'1');
+  if(window._saveToFirestore) return window._saveToFirestore({monthData, settings});
+  localStorage.setItem(DIRTY_KEY,'1');
+  return Promise.resolve(false);
 }
+let _toastEl=null,_toastTimer=null;
+function showToast(msg){
+  if(!_toastEl){_toastEl=document.createElement('div');_toastEl.style.cssText='position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:10px 20px;border-radius:12px;font-size:13px;font-weight:600;z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:nowrap;';}
+  _toastEl.textContent=msg;document.body.appendChild(_toastEl);
+  clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>_toastEl.remove(),3000);
+}
+window.showToast=showToast;
+function saveStorageWithNotice(){Promise.resolve(saveStorage()).then(ok=>{if(ok)showToast('☁ クラウドに保存しました');});}
 function saveSettingsStorage(){
   localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));
   if(window._saveToFirestore) window._saveToFirestore({monthData, settings});
@@ -1778,7 +1804,7 @@ function autoSavePunch(){
   const allBreaks=breakRows.filter(Boolean).filter(b=>b.start);
   const validBreaks=allBreaks.filter(b=>!b.end||isBreakValid(b,inVal,outVal));
   saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,...hourlyLeaveFields(selectedLeave,collectHourlyRanges(inVal,outVal),parseFloat(document.getElementById('hourly-hours').value)||0),breaks:breaksForLeave(selectedLeave,validBreaks),remote:isRemote});
-  saveStorage();
+  saveStorageWithNotice();
   // 月次タブが表示中なら更新
   if(document.getElementById('page-month').classList.contains('active')) renderMonthTab();
 }
@@ -1795,7 +1821,7 @@ function savePunchDay(){
     .filter(b=>b.start)
     .filter(b=>!b.end||isBreakValid(b,inVal,outVal));
   saveOrDeleteDay(ds,{timeIn:inVal,timeOut:outVal,leave:selectedLeave,...hourlyLeaveFields(selectedLeave,collectHourlyRanges(inVal,outVal),parseFloat(document.getElementById('hourly-hours').value)||0),breaks:breaksForLeave(selectedLeave,validBreaks),remote:isRemote});
-  saveStorage();
+  saveStorageWithNotice();
   const[y,m]=ds.split('-').map(Number);
   if(getMonthKey(y,m)===getMonthKey(currentMonth.getFullYear(),currentMonth.getMonth()+1))renderMonthTab();
   if(document.getElementById('page-work')?.classList.contains('active')) renderWorkTab();
@@ -4430,14 +4456,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     // ログイン未確認の場合はpendingActionに登録
     window._pendingAction = () => {
       // 打刻タブに切替
-      document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
-      document.querySelectorAll('.tab-page').forEach(p=>p.classList.remove('active'));
-      document.querySelector('.tab-btn[data-tab="punch"]')?.classList.add('active');
-      document.getElementById('page-punch')?.classList.add('active');
+      document.querySelector('.nav-btn[data-page="punch"]')?.click();
 
       const inEl=document.getElementById('punch-in');
       const outEl=document.getElementById('punch-out');
-      const t=nowHHMM();
+      const t=urlAction==='in'?nowHHMM():stampNow(document.getElementById('punch-date').value);
       let msg='';
 
       if(urlAction==='in'){
@@ -4500,14 +4523,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         }
       }
 
-      // トースト表示
-      if(msg){
-        const toast=document.createElement('div');
-        toast.textContent=msg;
-        toast.style.cssText='position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:10px 20px;border-radius:12px;font-size:13px;font-weight:600;z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:nowrap;';
-        document.body.appendChild(toast);
-        setTimeout(()=>toast.remove(),3000);
-      }
+      // トースト表示（クラウド保存完了後は「クラウドに保存しました」に置き換わる）
+      if(msg) showToast(msg);
     };
   }
 });
