@@ -187,7 +187,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v01_2026-12-20.6';
+const APP_VERSION = 'v01_2026-12-20.7';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
@@ -214,12 +214,13 @@ function mirrorScn(s){
   s.obst.forEach(o=>o.poly=o.poly.map(m).reverse());
   s.lines=s.lines.map(l=>[-l[0],l[1],-l[2],l[3]]);
   if(s.target) s.target=s.target.map(m).reverse();
+  (s.zones||[]).forEach(z=>z.poly=z.poly.map(m).reverse());
   s.start={x:-s.start.x,y:s.start.y,th:Math.PI-s.start.th};
   return s;
 }
 // 直角駐車場: W=枠幅, D=奥行, A=通路幅, front=前向き駐車
 function lotScn(W,D,A,start){
-  const s={obst:[],lines:[],target:null,start};
+  const s={obst:[],lines:[],zones:[],target:null,start};
   for(let i=-3;i<=4;i++) s.lines.push([i*W,0,i*W,-D]);
   s.lines.push([-3*W,-D,4*W,-D]);
   [-3,-2,-1,1,2,3].forEach(i=>s.obst.push({poly:parkedCar(i*W+W/2,-D/2-0.15,true),kind:'car'}));
@@ -229,7 +230,7 @@ function lotScn(W,D,A,start){
   return s;
 }
 function buildScenario(id){
-  const s = {obst:[], lines:[], target:null, start:{x:0,y:0,th:Math.PI/2}};
+  const s = {obst:[], lines:[], zones:[], target:null, start:{x:0,y:0,th:Math.PI/2}};
   const pc = (G)=>{ // 縦列駐車（左側に縁石）。G=スペース長
     const cy=0.25+car.wid/2;
     s.obst.push({poly:rect(-14,-0.4,G+14,0),kind:'wall'});
@@ -272,21 +273,24 @@ function buildScenario(id){
   }
   if(id==='parallel') return pc(car.len+2.2);
   if(id==='parallelNarrow') return pc(car.len+1.3);
-  if(id==='alley'){ // 手描き図: 道路5.0／通路4.0×10.0（入口左に隅切り）／通路右下に建物1.35／奥に2.6×2台・奥行5.2
-    const Rw=5.0, PW=4.0, PL=10.0, SW=2.6, SD=5.2, BW=1.35, BL=4.8, ch=[1.7,2.2], y0=-PL, y1=-PL-SD, xr=2*SW, t=0.2;
+  if(id==='alley'){ // 手描き図: 道路5.0／通路4.0×10.0（入口左に隅切り）／通路右下は乗り上げ可の縁石（幅1.35、ポスト・自転車あり）／奥に2.7＋2.6・奥行5.2
+    const Rw=5.0, PW=4.0, PL=10.0, SW1=2.7, SW2=2.6, SD=5.2, CW=1.35, CL=4.8, ch=[1.7,2.2], y0=-PL, y1=-PL-SD, xr=SW1+SW2, xc=xr-CW, t=0.2;
     const wall=(poly)=>s.obst.push({poly,kind:'wall'});
     wall(rect(-15,-t,-ch[0],0));                         // 道路端（左）
     const cl=Math.hypot(ch[0],ch[1]); wall(rrect(-ch[0]/2-0.07,-ch[1]/2-0.07,cl,t,Math.atan2(-ch[1],ch[0]))); // 隅切り
     wall(rect(-t,y1,0,-ch[1]));                          // 通路・駐車場の左壁
     wall(rect(PW,-t,20,0));                              // 道路端（右）
-    wall(rect(PW,-(PL-BL),PW+t,0));                      // 通路の右壁
-    wall(rect(xr-BW,y0,xr,y0+BL));                       // 建物
-    wall(rect(xr,y1-t,xr+t,y0));                         // 駐車場の右壁
+    wall(rect(PW,-(PL-CL),PW+t,0));                      // 通路の右壁
+    wall(rect(xc,-(PL-CL),xr+t,-(PL-CL)+t));             // 縁石エリアの上端
+    wall(rect(xr,y1-t,xr+t,-(PL-CL)));                   // 右壁
     wall(rect(-t,y1-t,xr+t,y1));                         // 奥の壁
     wall(rect(-15,Rw,20,Rw+0.3));                        // 道路の向かい側
-    s.lines.push([0,y0,xr,y0],[SW,y0,SW,y1]);
-    s.obst.push({poly:parkedCar(SW/2,y0-SD/2-0.1,true),kind:'car'});
-    s.target=rect(SW,y1,xr,y0);
+    s.zones.push({poly:rect(xc,y0,xr,-(PL-CL)),label:'縁石（乗り上げ可）'});
+    s.obst.push({poly:rect(4.46,-6.44,5.03,-5.42),kind:'post'});
+    s.obst.push({poly:rect(4.67,-8.64,5.12,-6.84),kind:'bike'});
+    s.lines.push([0,y0,xc,y0],[SW1,y0,SW1,y1]);
+    s.obst.push({poly:parkedCar(SW1/2,y0-SD/2-0.1,true),kind:'car'});
+    s.target=rect(SW1,y1,xr,y0);
     s.start={x:PW+2.5+roh(), y:1.5, th:Math.PI};
     return s;
   }
@@ -397,14 +401,24 @@ function drawGrid(){
   ctx.strokeStyle='#374151'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(12,H-14); ctx.lineTo(12+px,H-14); ctx.stroke();
   ctx.fillStyle='#374151'; ctx.font='11px system-ui'; ctx.fillText(len+' m',16+px,H-10);
 }
+const OBJ_NAME={car:'駐車車両',wall:'壁',post:'ポスト',bike:'自転車'}, OBJ_COLOR={car:'#cbd5e1',wall:'#a8a29e',post:'#f87171',bike:'#fca5a5'};
 function drawScenario(){
   if(scn.target){ polyPath(scn.target); ctx.fillStyle='rgba(34,197,94,.10)'; ctx.fill(); ctx.setLineDash([6,4]); ctx.strokeStyle='#22c55e'; ctx.lineWidth=1.5; ctx.stroke(); ctx.setLineDash([]); }
+  (scn.zones||[]).forEach(z=>{
+    polyPath(z.poly); ctx.fillStyle='rgba(217,119,6,.12)'; ctx.fill();
+    ctx.setLineDash([4,3]); ctx.strokeStyle='#d97706'; ctx.lineWidth=1.2; ctx.stroke(); ctx.setLineDash([]);
+  });
   ctx.strokeStyle='#9ca3af'; ctx.lineWidth=Math.max(1.5,0.12*cam.s);
   scn.lines.forEach(l=>{ ctx.beginPath(); ctx.moveTo(sx(l[0]),sy(l[1])); ctx.lineTo(sx(l[2]),sy(l[3])); ctx.stroke(); });
   scn.obst.forEach(o=>{
     polyPath(o.poly);
-    ctx.fillStyle = o.kind==='car' ? '#cbd5e1' : '#a8a29e'; ctx.fill();
+    ctx.fillStyle = OBJ_COLOR[o.kind]||'#a8a29e'; ctx.fill();
     ctx.strokeStyle='#64748b'; ctx.lineWidth=1; ctx.stroke();
+    if(OBJ_NAME[o.kind] && o.kind!=='wall' && o.kind!=='car' && cam.s>12){
+      const cx=o.poly.reduce((a,p)=>a+p[0],0)/o.poly.length, cy=o.poly.reduce((a,p)=>a+p[1],0)/o.poly.length;
+      ctx.fillStyle='#7f1d1d'; ctx.font='bold 11px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(OBJ_NAME[o.kind],sx(cx),sy(cy)); ctx.textAlign='start'; ctx.textBaseline='alphabetic';
+    }
   });
 }
 function trackPoints(){
@@ -503,7 +517,7 @@ function updateAll(){
     '走行 前進 <b>'+fwd.toFixed(2)+'</b> m / 後退 <b>'+bwd.toFixed(2)+'</b> m<br>'+
     '切り返し <b>'+sw+'</b> 回 / ステップ <b>'+steps.length+'</b>';
   const msg=document.getElementById('msg'), hit=hitObstacles();
-  if(hit.length){ msg.className='ng'; msg.textContent='⚠ 接触しています'+(hit.some(o=>o.kind==='car')?'（駐車車両）':'（壁）'); }
+  if(hit.length){ msg.className='ng'; msg.textContent='⚠ 接触しています（'+[...new Set(hit.map(o=>OBJ_NAME[o.kind]||'障害物'))].join('・')+'）'; }
   else if(inTarget()){ msg.className='ok'; msg.textContent='✅ 枠内に駐車できました'; }
   else { msg.className=''; msg.textContent=''; }
   document.getElementById('btnUndo').disabled = !steps.length;
