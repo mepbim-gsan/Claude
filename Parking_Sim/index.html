@@ -159,6 +159,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 
 <dialog id="dlg">
   <h2>車両設定（FF車）</h2>
+  <div class="row" style="margin-bottom:8px"><span class="small">プリセット</span><select id="sPreset"><option value="">選択…</option></select></div>
   <table>
     <tr><td>全長</td><td><input id="sLen" type="number" step="0.05"> m</td></tr>
     <tr><td>全幅</td><td><input id="sWid" type="number" step="0.05"> m</td></tr>
@@ -171,17 +172,22 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
   </table>
   <p class="small" id="sInfo"></p>
   <div class="row" style="justify-content:flex-end;margin-top:8px">
-    <button id="sDef">既定値</button>
     <button id="sCancel">キャンセル</button>
     <button id="sOk" style="background:#2563eb;color:#fff;border-color:#2563eb">保存</button>
   </div>
 </dialog>
 
 <script>
-const APP_VERSION = 'v01_2026-12-20.2';
+const APP_VERSION = 'v01_2026-12-20.3';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
+// rmin: 最小回転半径（外側前輪）。適用時に最大切れ角へ換算
+const PRESETS = [
+  {name:'既定（コンパクトカー）', c:DEF_CAR},
+  {name:'ホンダ フリード（2024〜 AIR）', c:{len:4.31, wid:1.695, L:2.74, T:1.47, foh:0.89, rmin:5.2, lock:540}},
+  {name:'ホンダ フリード（2024〜 CROSSTAR）', c:{len:4.31, wid:1.72, L:2.74, T:1.47, foh:0.89, rmin:5.2, lock:540}},
+];
 const LS_CAR = 'parking-sim-car-v1', LS_UI = 'parking-sim-ui-v1';
 let car = Object.assign({}, DEF_CAR, JSON.parse(localStorage.getItem(LS_CAR) || '{}'));
 const rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
@@ -554,7 +560,14 @@ dlg.addEventListener('input',e=>{
   infoDlg();
 });
 document.getElementById('btnSet').onclick=()=>{ fillDlg(car); dlg.showModal(); };
-document.getElementById('sDef').onclick=()=>fillDlg(DEF_CAR);
+const presetSel=document.getElementById('sPreset');
+PRESETS.forEach((p,i)=>presetSel.add(new Option(p.name,i)));
+presetSel.onchange=()=>{
+  const pr=PRESETS[presetSel.value]; if(!pr) return;
+  const c=Object.assign({},pr.c);
+  if(c.rmin){ const R=Math.sqrt(c.rmin*c.rmin-c.L*c.L)-c.T/2; c.max=Number(deg(Math.atan(c.L/R)).toFixed(1)); delete c.rmin; }
+  fillDlg(c); presetSel.value='';
+};
 document.getElementById('sCancel').onclick=()=>dlg.close();
 document.getElementById('sOk').onclick=()=>{
   if(!infoDlg()) return;
