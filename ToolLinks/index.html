@@ -116,7 +116,7 @@ body.editing .item{cursor:default}
   <div id="root"></div>
 </main>
 <script>
-const APP_VERSION = 'v2026-12-20';
+const APP_VERSION = 'v2026-12-20.2';
 const OWNER = 'mepbim-gsan';
 const PAGES = `https://${OWNER}.github.io/`;
 const REPOS = [
@@ -132,6 +132,7 @@ const TOOLS = [
   { repo: 'Claude', folder: 'When_Did', file: 'index.html', name: 'いつやった？', icon: 'icons/icon.svg', abbr: 'い', desc: '家の定期メンテの最終実施日記録' },
   { repo: 'Claude', folder: 'Car_Log', file: 'index.html', name: 'CarLog', icon: 'icons/icon.svg', abbr: 'CL', desc: '給油・ODO・メンテ・保険等の費用記録' },
   { repo: 'Claude', folder: 'Parking_Sim', file: 'index.html', name: '駐車練習 軌跡シミュレーター', emoji: '🚗', abbr: 'P', desc: 'ハンドル操作とステップ移動でFF車の軌跡を描く駐車練習' },
+  { repo: 'Claude', folder: 'Parking_Sim/v02', file: 'index.html', name: '駐車練習 軌跡シミュレーター v2（3D）', emoji: '🚗', abbr: 'P2', desc: '運転席の前方・ルームミラー・左右ミラーの3D表示付き' },
   { repo: 'Claude', folder: 'Solar', file: 'index.html', name: 'Solar Log', icon: 'icons/icon-192.png', abbr: 'SL', desc: '太陽光発電の発電量・売電・買電の記録と可視化' },
   { repo: 'Claude', folder: 'Utilities', file: 'utilities-dashboard.html', name: 'Utility Log', icon: 'icons/icon-192.png', abbr: 'UL', desc: '電気・ガス・水道の使用量と費用の可視化' },
   { repo: 'Claude', folder: 'Stock_memo', file: 'stock-memo.html', name: 'ストック管理', icon: 'icon.svg', abbr: 'ス', desc: '家庭用消耗品の在庫・予備品管理' },
@@ -153,7 +154,7 @@ TOOLS.forEach(t => { t.id = t.repo + '/' + t.folder; });
 // グループの初期値（編集モードで追加・名前変更・削除・割り当て変更が可能）
 const DEFAULT_GROUPS = [
   { id: 'g1', name: '記録・メモ', tools: ['SmartCaptureMemo', 'Screen_Capture_Memo', 'When_Did', 'Stock_memo', 'Price-memo'] },
-  { id: 'g2', name: '暮らし・家計', tools: ['Timecard', 'Couple_Task', 'Car_Log', 'Parking_Sim', 'Solar', 'Utilities', 'MF_Classify'] },
+  { id: 'g2', name: '暮らし・家計', tools: ['Timecard', 'Couple_Task', 'Car_Log', 'Parking_Sim', 'Parking_Sim/v02', 'Solar', 'Utilities', 'MF_Classify'] },
   { id: 'g3', name: 'カメラ・変換', tools: ['QR_Converter', 'barcode', 'camera-capture'] },
   { id: 'g4', name: '設備計算', tools: ['DuctSize', 'AirCalc', 'Ceiling_Clearance', 'Wall_Condensation_Check_Tool', 'Water-calc'] },
   { id: 'g5', name: 'BIM・業務', tools: ['IfcViewer', 'TaskDashboard'] },

@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>駐車練習 軌跡シミュレーター v2</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚗</text></svg>">
+<style>
+:root{--bg:#f3f4f6;--panel:#fff;--line:#d1d5db;--text:#111827;--sub:#6b7280;--acc:#2563eb;--front:#ea580c;--rear:#2563eb;--corner:#dc2626;--axle:#16a34a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans",Meiryo,sans-serif;color:var(--text);background:var(--bg);overscroll-behavior:none}
+#app{display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 6px 0 0;white-space:nowrap}
+header .app-ver{font-size:11px;color:var(--sub);font-weight:normal;margin-left:4px}
+header .sp{flex:1}
+select,button,input{font:inherit;font-size:13px}
+button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 9px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:hover{background:#f9fafb}
+button.on{background:#dbeafe;border-color:#93c5fd}
+select{border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:#fff}
+#main{flex:1;display:flex;min-height:0}
+#view{flex:1;position:relative;min-width:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;background:#fafaf9}
+#hud{position:absolute;left:8px;top:8px;background:rgba(255,255,255,.9);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.6;pointer-events:none}
+#hud b{font-variant-numeric:tabular-nums}
+#msg{position:absolute;left:50%;top:10px;transform:translateX(-50%);padding:6px 14px;border-radius:20px;font-size:13px;font-weight:bold;display:none;pointer-events:none}
+#msg.ng{display:block;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5}
+#msg.ok{display:block;background:#dcfce7;color:#15803d;border:1px solid #86efac}
+#cv3,#dash,.mirror,#load3d{display:none}
+body.drv #cv3{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;background:#bfdbfe}
+body.drv #dash{display:block;position:absolute;left:0;right:0;bottom:0;height:20%;border-radius:40% 40% 0 0/22% 22% 0 0;background:linear-gradient(#1f2937,#111827);border-top:3px solid #374151;pointer-events:none}
+body.drv .mirror{display:block;position:absolute;border:4px solid #111827;border-radius:10px;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.mirror span{position:absolute;left:4px;top:2px;font-size:10px;color:#fff;text-shadow:0 0 3px #000}
+#mRear{left:33%;top:3%;width:34%;height:15%}
+#mLeft{left:1.5%;top:44%;width:24%;height:22%;border-radius:14px}
+#mRight{right:1.5%;top:44%;width:24%;height:22%;border-radius:14px}
+body.drv #load3d{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:#fff;padding:8px 14px;border-radius:8px;font-size:13px}
+body.drv #load3d:empty{display:none}
+body.drv #cv{display:none}
+body.drv.mini #cv{display:block;inset:auto;left:27%;bottom:calc(20% + 4px);width:46%;height:36%;border:2px solid #374151;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+body.drv #legend{display:none}
+body.drv #hud{left:0;right:0;top:auto;bottom:0;background:none;border:none;color:#e5e7eb;font-size:11px;line-height:1.4;text-align:center;padding:0 6px 6px}
+body.drv #hud b{color:#fff}
+body.drv #msg{top:20%}
+#miniWrap{display:none} body.drv #miniWrap{display:flex}
+#legend{position:absolute;right:8px;bottom:8px;background:rgba(255,255,255,.9);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:11px;line-height:1.7}
+#legend i{display:inline-block;width:18px;height:0;border-top:3px solid;vertical-align:middle;margin-right:4px}
+#legend i.dash{border-top-style:dashed}
+#panel{width:300px;background:var(--panel);border-left:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+.sec{border:1px solid var(--line);border-radius:8px;padding:8px}
+.sec h3{margin:0 0 6px;font-size:12px;color:var(--sub);font-weight:600}
+#wheelWrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+#wheel{width:170px;height:170px;touch-action:none;cursor:grab}
+#wheel.drag{cursor:grabbing}
+#wheelTxt{font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row.eq>*{flex:1}
+.go{font-size:16px;font-weight:bold;padding:12px 6px}
+#btnFwd{background:#eff6ff;border-color:#93c5fd}
+#btnRev{background:#fff7ed;border-color:#fdba74}
+label.ck{display:flex;align-items:center;gap:4px;font-size:12px}
+.small{font-size:11px;color:var(--sub);line-height:1.5}
+dialog{border:1px solid var(--line);border-radius:10px;padding:14px;max-width:360px;width:92%}
+dialog h2{font-size:15px;margin:0 0 10px}
+dialog table{width:100%;border-collapse:collapse;font-size:13px}
+dialog td{padding:3px 2px}
+dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-radius:5px;padding:3px 5px}
+@media (max-width:760px){
+  #main{flex-direction:column}
+  #panel{width:auto;border-left:none;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;align-items:start;padding:6px;gap:6px;max-height:48%}
+  #panel .sec{padding:6px;min-width:0}
+  #panel .sec:first-child{grid-row:span 2}
+  #wheel{width:120px;height:120px}
+  .sec.opt{grid-column:2}
+  .sec.opt label.ck{font-size:11px}
+  .sec.opt .keyhelp{display:none}
+  #legend{display:none}
+  #hud{font-size:10px;line-height:1.45;padding:3px 6px;left:4px;top:4px}
+  .go{padding:10px 4px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <h1>🚗 駐車練習 軌跡シミュレーター v2<span class="app-ver"></span></h1>
+  <select id="scn" title="シナリオ">
+    <option value="garage">① 車庫入れ（後退・右側）</option>
+    <option value="garageL">② 車庫入れ（後退・左側）</option>
+    <option value="garageNarrow">③ 狭い車庫入れ（枠2.3m・通路5.5m）</option>
+    <option value="frontIn">④ 前向き駐車</option>
+    <option value="diag">⑤ 斜め駐車（45°・前進）</option>
+    <option value="home">⑥ 自宅車庫（狭い道から後退）</option>
+    <option value="parallel">⑦ 縦列駐車</option>
+    <option value="parallelNarrow">⑧ 縦列駐車（狭い）</option>
+    <option value="alley">⑨ 奥の駐車場（通路10m・右側へ）</option>
+    <option value="free">フリー（障害物なし）</option>
+  </select>
+  <button id="btnReset" title="スタート位置に戻す">⟲ リセット</button>
+  <label class="ck" title="リセット時にスタート位置を少しずらす"><input type="checkbox" id="tRand">🎲 ランダム</label>
+  <button id="btnPlace" title="ドラッグで車を移動・回転ボタンで向きを変える">✋ 配置</button>
+  <span class="sp"></span>
+  <button id="btnView" title="上から／運転席の表示を切り替え">👁 運転席</button>
+  <label class="ck" id="miniWrap" title="運転席表示のときに上からの図を小さく表示"><input type="checkbox" id="tMini">🗺 ミニマップ</label>
+  <button id="btnFit" title="全体表示">⤢ 全体</button>
+  <button id="btnFollow" title="車を追従">🎯 追従</button>
+  <button id="btnSet">⚙ 車両設定</button>
+</header>
+<div id="main">
+  <div id="view">
+    <canvas id="cv3"></canvas>
+    <div id="dash"></div>
+    <div class="mirror" id="mRear"><span>ルームミラー</span></div>
+    <div class="mirror" id="mLeft"><span>左ミラー</span></div>
+    <div class="mirror" id="mRight"><span>右ミラー</span></div>
+    <div id="load3d"></div>
+    <canvas id="cv"></canvas>
+    <div id="hud"></div>
+    <div id="msg"></div>
+    <div id="legend">
+      <div><i style="border-color:var(--front)"></i>前輪（駆動・操舵）</div>
+      <div><i style="border-color:var(--rear)"></i>後輪</div>
+      <div><i style="border-color:var(--corner)"></i>車体の角</div>
+      <div><i style="border-color:var(--axle)"></i>後軸中心</div>
+      <div><i class="dash" style="border-color:#6b7280"></i>後退時は破線</div>
+    </div>
+  </div>
+  <div id="panel">
+    <div class="sec">
+      <h3>ハンドル（ドラッグで回転）</h3>
+      <div id="wheelWrap">
+        <svg id="wheel" viewBox="-100 -100 200 200">
+          <g id="wheelG">
+            <circle r="88" fill="none" stroke="#1f2937" stroke-width="16"/>
+            <circle r="88" fill="none" stroke="#374151" stroke-width="2" stroke-dasharray="4 6"/>
+            <path d="M-80 10 L-22 18 M80 10 L22 18 M0 26 L0 80" stroke="#1f2937" stroke-width="14" stroke-linecap="round"/>
+            <circle r="28" fill="#374151"/>
+            <rect x="-5" y="-98" width="10" height="20" rx="2" fill="#f59e0b"/>
+          </g>
+        </svg>
+        <div id="wheelTxt"></div>
+      </div>
+      <div class="row eq" style="margin-top:6px">
+        <button data-h="-lock" title="左いっぱい（Shift+←）">⟲ 左全切り</button>
+        <button data-h="0" title="中立（C）">中立</button>
+        <button data-h="lock" title="右いっぱい（Shift+→）">右全切り ⟳</button>
+      </div>
+      <div class="row eq" style="margin-top:4px">
+        <button data-dh="-90">左90°</button>
+        <button data-dh="-30">左30°</button>
+        <button data-dh="30">右30°</button>
+        <button data-dh="90">右90°</button>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>ステップ移動（長押しで連続）</h3>
+      <div class="row eq">
+        <button class="go" id="btnRev" title="後退（↓ / S）">▼ 後退</button>
+        <button class="go" id="btnFwd" title="前進（↑ / W）">▲ 前進</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span class="small">1ステップ</span>
+        <select id="stepSel">
+          <option value="0.1">0.1 m</option>
+          <option value="0.25">0.25 m</option>
+          <option value="0.5" selected>0.5 m</option>
+          <option value="1">1.0 m</option>
+        </select>
+        <button id="btnUndo" title="1ステップ戻す（Z）">↶ 戻す</button>
+        <button id="btnClear" title="軌跡だけ消す（現在位置はそのまま）">軌跡消去</button>
+      </div>
+    </div>
+    <div class="sec opt">
+      <h3>表示</h3>
+      <div class="row">
+        <label class="ck"><input type="checkbox" id="tFront" checked>前輪</label>
+        <label class="ck"><input type="checkbox" id="tRear" checked>後輪</label>
+        <label class="ck"><input type="checkbox" id="tCorner" checked>車体の角</label>
+        <label class="ck"><input type="checkbox" id="tAxle">後軸中心</label>
+      </div>
+      <div class="row" style="margin-top:4px">
+        <span class="small">残像</span>
+        <select id="ghostSel">
+          <option value="none">なし</option>
+          <option value="turn" selected>切り返し点</option>
+          <option value="all">全ステップ</option>
+        </select>
+        <label class="ck"><input type="checkbox" id="tPred" checked>予測円弧</label>
+      </div>
+      <p class="small keyhelp" style="margin:6px 0 0">キー操作：左手ハンドル A/D＋右手 ↑/↓ 前進・後退、または左手 W/S＋右手 ←/→ ハンドル（どちらも可・同時押しで切りながら進む）。Shift+ハンドルで全切り・C 中立・Z 戻す<br>画面：ドラッグで移動・ホイール／ピンチで拡大縮小</p>
+    </div>
+  </div>
+</div>
+</div>
+
+<dialog id="dlg">
+  <h2>車両設定（FF車）</h2>
+  <div class="row" style="margin-bottom:8px"><span class="small">プリセット</span><select id="sPreset"><option value="">選択…</option></select></div>
+  <table>
+    <tr><td>全長</td><td><input id="sLen" type="number" step="0.05"> m</td></tr>
+    <tr><td>全幅</td><td><input id="sWid" type="number" step="0.05"> m</td></tr>
+    <tr><td>ホイールベース</td><td><input id="sL" type="number" step="0.05"> m</td></tr>
+    <tr><td>トレッド</td><td><input id="sT" type="number" step="0.05"> m</td></tr>
+    <tr><td>フロントオーバーハング</td><td><input id="sFoh" type="number" step="0.05"> m</td></tr>
+    <tr><td>最小回転半径</td><td><input id="sRmin" type="number" step="0.05"> m</td></tr>
+    <tr><td>最大切れ角（中心換算）</td><td><input id="sMax" type="number" step="0.5"> °</td></tr>
+    <tr><td>ハンドル片側回転角</td><td><input id="sLock" type="number" step="10"> °</td></tr>
+  </table>
+  <p class="small" id="sInfo"></p>
+  <div class="row" style="justify-content:flex-end;margin-top:8px">
+    <button id="sCancel">キャンセル</button>
+    <button id="sOk" style="background:#2563eb;color:#fff;border-color:#2563eb">保存</button>
+  </div>
+</dialog>
+
+<script>
+const APP_VERSION = 'v02_2026-12-20';
+document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
+
+const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
+// rmin: 最小回転半径（外側前輪）。適用時に最大切れ角へ換算
+const PRESETS = [
+  {name:'既定（コンパクトカー）', c:DEF_CAR},
+  {name:'ホンダ フリード（2024〜 AIR）', c:{len:4.31, wid:1.695, L:2.74, T:1.47, foh:0.89, rmin:5.2, lock:540}},
+  {name:'ホンダ フリード（2024〜 CROSSTAR）', c:{len:4.31, wid:1.72, L:2.74, T:1.47, foh:0.89, rmin:5.2, lock:540}},
+];
+const LS_CAR = 'parking-sim2-car-v1', LS_UI = 'parking-sim2-ui-v1';
+let car = Object.assign({}, DEF_CAR, JSON.parse(localStorage.getItem(LS_CAR) || '{}'));
+const rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+
+// ---------- シナリオ（座標: m、x右・y上、th: x軸から反時計回り） ----------
+function rect(x0,y0,x1,y1){return [[x0,y0],[x1,y0],[x1,y1],[x0,y1]];}
+function roh(){return car.len - car.L - car.foh;}
+function parkedCar(cx,cy,vertical){
+  const a=car.len/2, b=car.wid/2;
+  return vertical ? rect(cx-b,cy-a,cx+b,cy+a) : rect(cx-a,cy-b,cx+a,cy+b);
+}
+function rrect(cx,cy,len,wid,th){ const c=Math.cos(th),sn=Math.sin(th),a=len/2,b=wid/2; return [[a,b],[a,-b],[-a,-b],[-a,b]].map(([u,v])=>[cx+u*c-v*sn,cy+u*sn+v*c]); }
+function mirrorScn(s){
+  const m=p=>[-p[0],p[1]];
+  s.obst.forEach(o=>o.poly=o.poly.map(m).reverse());
+  s.lines=s.lines.map(l=>[-l[0],l[1],-l[2],l[3]]);
+  if(s.target) s.target=s.target.map(m).reverse();
+  (s.zones||[]).forEach(z=>z.poly=z.poly.map(m).reverse());
+  s.start={x:-s.start.x,y:s.start.y,th:Math.PI-s.start.th};
+  return s;
+}
+// 直角駐車場: W=枠幅, D=奥行, A=通路幅, front=前向き駐車
+function lotScn(W,D,A,start){
+  const s={obst:[],lines:[],zones:[],target:null,start};
+  for(let i=-3;i<=4;i++) s.lines.push([i*W,0,i*W,-D]);
+  s.lines.push([-3*W,-D,4*W,-D]);
+  [-3,-2,-1,1,2,3].forEach(i=>s.obst.push({poly:parkedCar(i*W+W/2,-D/2-0.15,true),kind:'car'}));
+  s.obst.push({poly:rect(-3*W-8,-D-0.6,4*W+8,-D-0.3),kind:'wall'});
+  s.obst.push({poly:rect(-3*W-8,A,4*W+8,A+0.3),kind:'wall'});
+  s.target=rect(0,-D,W,0);
+  return s;
+}
+function buildScenario(id){
+  const s = {obst:[], lines:[], zones:[], target:null, start:{x:0,y:0,th:Math.PI/2}};
+  const pc = (G)=>{ // 縦列駐車（左側に縁石）。G=スペース長
+    const cy=0.25+car.wid/2;
+    s.obst.push({poly:rect(-14,-0.4,G+14,0),kind:'wall'});
+    s.obst.push({poly:parkedCar(-0.3-car.len/2,cy,false),kind:'car'});
+    s.obst.push({poly:parkedCar(G+0.3+car.len/2,cy,false),kind:'car'});
+    s.obst.push({poly:parkedCar(-0.3-car.len*1.5-1.0,cy,false),kind:'car'});
+    s.lines.push([-14,cy+car.wid/2+0.3,G+14,cy+car.wid/2+0.3]);
+    s.target = rect(0,0,G,2.3);
+    s.start = {x:-0.3-roh(), y:cy+car.wid+1.0, th:Math.PI};
+    return s;
+  };
+  if(id==='garage') return lotScn(2.5,5.0,7.0,{x:-1.5,y:2.8,th:0});
+  if(id==='garageL') return mirrorScn(lotScn(2.5,5.0,7.0,{x:-1.5,y:2.8,th:0}));
+  if(id==='garageNarrow') return lotScn(2.3,5.0,5.5,{x:-1.0,y:2.3,th:0});
+  if(id==='frontIn') return lotScn(2.5,5.0,6.0,{x:-8,y:3.4,th:0});
+  if(id==='diag'){
+    const W=2.5,D=5.0,a=-Math.PI/4,ax=[Math.cos(a),Math.sin(a)],sp=W/Math.sin(Math.PI/4);
+    const stall=i=>{ const x0=i*sp, x1=x0+sp; return [[x0,0],[x1,0],[x1+D*ax[0],D*ax[1]],[x0+D*ax[0],D*ax[1]]]; };
+    for(let i=-3;i<=4;i++) s.lines.push([i*sp,0,i*sp+D*ax[0],D*ax[1]]);
+    [-3,-2,-1,1,2,3].forEach(i=>{ const q=stall(i), cx=(q[0][0]+q[2][0])/2+0.15*ax[0], cy=(q[0][1]+q[2][1])/2+0.15*ax[1]; s.obst.push({poly:rrect(cx,cy,car.len,car.wid,a),kind:'car'}); });
+    const yb=D*ax[1];
+    s.obst.push({poly:rect(-3*sp-8,yb-0.6,4*sp+D*ax[0]+8,yb-0.3),kind:'wall'});
+    s.obst.push({poly:rect(-3*sp-8,5.5,4*sp+D*ax[0]+8,5.8),kind:'wall'});
+    s.target=stall(0);
+    s.start={x:-9,y:2.8,th:0};
+    return s;
+  }
+  if(id==='home'){
+    const G=3.0,D=5.6,R=4.5;
+    s.obst.push({poly:rect(-15,-0.4,0,0),kind:'wall'});
+    s.obst.push({poly:rect(G,-0.4,G+15,0),kind:'wall'});
+    s.obst.push({poly:rect(-0.2,-D,0,0),kind:'wall'});
+    s.obst.push({poly:rect(G,-D,G+0.2,0),kind:'wall'});
+    s.obst.push({poly:rect(-0.2,-D-0.2,G+0.2,-D),kind:'wall'});
+    s.obst.push({poly:rect(-15,R,G+15,R+0.3),kind:'wall'});
+    s.obst.push({poly:parkedCar(-6,R-0.25-car.wid/2,false),kind:'car'});
+    s.target=rect(0,-D,G,0);
+    s.start={x:-0.5,y:R/2,th:0};
+    return s;
+  }
+  if(id==='parallel') return pc(car.len+2.2);
+  if(id==='parallelNarrow') return pc(car.len+1.3);
+  if(id==='alley'){ // 手描き図: 道路5.0／通路4.0×10.0（入口左に隅切り）／通路右下は乗り上げ可の縁石（幅1.35、ポスト・自転車あり）／奥に2.7＋2.6・奥行5.2
+    const Rw=5.0, PW=4.0, PL=10.0, SW1=2.7, SW2=2.6, SD=5.2, CW=1.35, CL=4.8, ch=[1.7,2.2], y0=-PL, y1=-PL-SD, xr=SW1+SW2, xc=xr-CW, t=0.2;
+    const wall=(poly)=>s.obst.push({poly,kind:'wall'});
+    wall(rect(-15,-t,-ch[0],0));                         // 道路端（左）
+    const cl=Math.hypot(ch[0],ch[1]); wall(rrect(-ch[0]/2-0.07,-ch[1]/2-0.07,cl,t,Math.atan2(-ch[1],ch[0]))); // 隅切り
+    wall(rect(-t,y1,0,-ch[1]));                          // 通路・駐車場の左壁
+    wall(rect(PW,-t,20,0));                              // 道路端（右）
+    wall(rect(PW,-(PL-CL),PW+t,0));                      // 通路の右壁
+    wall(rect(xc,-(PL-CL),xr+t,-(PL-CL)+t));             // 縁石エリアの上端
+    wall(rect(xr,y1-t,xr+t,-(PL-CL)));                   // 右壁
+    wall(rect(-t,y1-t,xr+t,y1));                         // 奥の壁
+    wall(rect(-15,Rw,20,Rw+0.3));                        // 道路の向かい側
+    s.zones.push({poly:rect(xc,y0,xr,-(PL-CL)),label:'縁石（乗り上げ可）'});
+    s.obst.push({poly:rect(4.46,-6.44,5.03,-5.42),kind:'post'});
+    s.obst.push({poly:rect(4.67,-8.64,5.12,-6.84),kind:'bike'});
+    s.lines.push([0,y0,xc,y0],[SW1,y0,SW1,y1]);
+    s.obst.push({poly:parkedCar(SW1/2,y0-SD/2-0.1,true),kind:'car'});
+    s.target=rect(SW1,y1,xr,y0);
+    s.start={x:PW+2.5+roh(), y:1.5, th:Math.PI};
+    return s;
+  }
+  return s;
+}
+
+// ---------- 状態 ----------
+const ui = Object.assign({scn:'garage', step:0.5, ghost:'turn', tFront:true, tRear:true, tCorner:true, tAxle:false, tPred:true, rand:true}, JSON.parse(localStorage.getItem(LS_UI)||'{}'));
+let scn, pose, handle=0, trace=[], steps=[], placing=false, follow=false;
+const cam = {x:0, y:0, s:30};
+
+function saveUI(){localStorage.setItem(LS_UI, JSON.stringify(ui));}
+function loadScenario(id, keepStart){
+  ui.scn=id; saveUI();
+  const prevStart = scn && scn.start;
+  scn = buildScenario(id);
+  if(keepStart && prevStart) scn.start = prevStart;
+  resetCar();
+  fitView();
+}
+function jitter(p){
+  for(let i=0;i<30;i++){
+    const a=(Math.random()*2-1)*1.0, l=(Math.random()*2-1)*0.3, t=p.th+rad((Math.random()*2-1)*4);
+    pose={x:p.x+a*Math.cos(p.th)-l*Math.sin(p.th), y:p.y+a*Math.sin(p.th)+l*Math.cos(p.th), th:t};
+    if(!hitObstacles().length) return pose;
+  }
+  return Object.assign({},p);
+}
+function resetCar(){
+  pose = Object.assign({}, scn.start);
+  if(ui.rand && !scn.custom) pose = jitter(scn.start);
+  handle = 0; trace = [{x:pose.x,y:pose.y,th:pose.th,d:0}]; steps = [];
+  updateAll();
+}
+
+// ---------- 運動学（後軸中心基準の自転車モデル） ----------
+function tireAngle(){ return -handle/car.lock*rad(car.max); } // +:左
+function turnR(){ const d=tireAngle(); return Math.abs(d)<1e-6 ? Infinity : car.L/Math.tan(d); } // +:左旋回中心
+function advance(p, ds){
+  const R = turnR();
+  if(!isFinite(R)) return {x:p.x+ds*Math.cos(p.th), y:p.y+ds*Math.sin(p.th), th:p.th};
+  const dth = ds/R, th2 = p.th+dth;
+  return {x:p.x+R*(Math.sin(th2)-Math.sin(p.th)), y:p.y-R*(Math.cos(th2)-Math.cos(p.th)), th:th2};
+}
+function doStep(dir){
+  if(placing) togglePlace(false);
+  const dist = ui.step, n = Math.max(1, Math.ceil(dist/0.05)), ds = dir*dist/n;
+  const rec = {traceStart:trace.length, pose0:Object.assign({},pose), handle, dir, dist};
+  for(let i=0;i<n;i++){ pose = advance(pose, ds); trace.push({x:pose.x,y:pose.y,th:pose.th,d:dir}); }
+  rec.pose1 = Object.assign({}, pose);
+  steps.push(rec);
+  if(follow){cam.x=pose.x; cam.y=pose.y;}
+  updateAll();
+}
+function undo(){
+  const r = steps.pop(); if(!r) return;
+  trace.length = r.traceStart; pose = Object.assign({}, r.pose0); handle = r.handle;
+  updateAll();
+}
+function clearTrace(){
+  scn.start = Object.assign({}, pose); scn.custom = true;
+  trace = [{x:pose.x,y:pose.y,th:pose.th,d:0}]; steps = [];
+  updateAll();
+}
+
+// ---------- 車体形状（車両座標: 原点=後軸中心、x前方、y左） ----------
+function local2world(p, lx, ly){ const c=Math.cos(p.th), s=Math.sin(p.th); return [p.x+lx*c-ly*s, p.y+lx*s+ly*c]; }
+function bodyLocal(){ const r=roh(), b=car.wid/2, f=car.L+car.foh; return [[f,b],[f,-b],[-r,-b],[-r,b]]; }
+function bodyPoly(p){ return bodyLocal().map(q=>local2world(p,q[0],q[1])); }
+function wheelsLocal(){ const t=car.T/2; return {FL:[car.L,t], FR:[car.L,-t], RL:[0,t], RR:[0,-t]}; }
+function wheelSteer(yw){ const R=turnR(); return isFinite(R) ? Math.atan(car.L/(R-yw)) : 0; }
+
+// ---------- 判定 ----------
+function sat(a,b){
+  for(const poly of [a,b]){
+    for(let i=0;i<poly.length;i++){
+      const p=poly[i], q=poly[(i+1)%poly.length], nx=q[1]-p[1], ny=p[0]-q[0];
+      let amin=Infinity,amax=-Infinity,bmin=Infinity,bmax=-Infinity;
+      for(const v of a){const d=v[0]*nx+v[1]*ny; amin=Math.min(amin,d); amax=Math.max(amax,d);}
+      for(const v of b){const d=v[0]*nx+v[1]*ny; bmin=Math.min(bmin,d); bmax=Math.max(bmax,d);}
+      if(amax<=bmin||bmax<=amin) return false;
+    }
+  }
+  return true;
+}
+function hitObstacles(){ const bp=bodyPoly(pose); return scn.obst.filter(o=>sat(bp,o.poly)); }
+function inTarget(){
+  if(!scn.target) return false;
+  return bodyPoly(pose).every(([x,y])=>pointInPoly(x,y,scn.target));
+}
+
+// ---------- 描画 ----------
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){ DPR=window.devicePixelRatio||1; W=cv.clientWidth; H=cv.clientHeight; cv.width=W*DPR; cv.height=H*DPR; if(R3) R3.renderer.setSize(cv3.clientWidth,cv3.clientHeight,false); draw(); }
+const sx = x => (x-cam.x)*cam.s+W/2, sy = y => H/2-(y-cam.y)*cam.s;
+const wx = X => (X-W/2)/cam.s+cam.x, wy = Y => (H/2-Y)/cam.s+cam.y;
+function polyPath(poly){ ctx.beginPath(); poly.forEach((p,i)=>i?ctx.lineTo(sx(p[0]),sy(p[1])):ctx.moveTo(sx(p[0]),sy(p[1]))); ctx.closePath(); }
+
+function drawGrid(){
+  const x0=Math.floor(wx(0)), x1=Math.ceil(wx(W)), y0=Math.floor(wy(H)), y1=Math.ceil(wy(0));
+  const step = cam.s<8 ? 5 : 1;
+  ctx.lineWidth=1;
+  for(let x=Math.floor(x0/step)*step;x<=x1;x+=step){ ctx.strokeStyle = x%5===0?'#e5e7eb':'#f1f1ef'; ctx.beginPath(); ctx.moveTo(sx(x),0); ctx.lineTo(sx(x),H); ctx.stroke(); }
+  for(let y=Math.floor(y0/step)*step;y<=y1;y+=step){ ctx.strokeStyle = y%5===0?'#e5e7eb':'#f1f1ef'; ctx.beginPath(); ctx.moveTo(0,sy(y)); ctx.lineTo(W,sy(y)); ctx.stroke(); }
+  // スケール
+  const len = cam.s<15?5:1, px=len*cam.s;
+  ctx.strokeStyle='#374151'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(12,H-14); ctx.lineTo(12+px,H-14); ctx.stroke();
+  ctx.fillStyle='#374151'; ctx.font='11px system-ui'; ctx.fillText(len+' m',16+px,H-10);
+}
+const OBJ_NAME={car:'駐車車両',wall:'壁',post:'ポスト',bike:'自転車'}, OBJ_COLOR={car:'#cbd5e1',wall:'#a8a29e',post:'#f87171',bike:'#fca5a5'};
+function drawScenario(){
+  if(scn.target){ polyPath(scn.target); ctx.fillStyle='rgba(34,197,94,.10)'; ctx.fill(); ctx.setLineDash([6,4]); ctx.strokeStyle='#22c55e'; ctx.lineWidth=1.5; ctx.stroke(); ctx.setLineDash([]); }
+  (scn.zones||[]).forEach(z=>{
+    polyPath(z.poly); ctx.fillStyle='rgba(217,119,6,.12)'; ctx.fill();
+    ctx.setLineDash([4,3]); ctx.strokeStyle='#d97706'; ctx.lineWidth=1.2; ctx.stroke(); ctx.setLineDash([]);
+  });
+  ctx.strokeStyle='#9ca3af'; ctx.lineWidth=Math.max(1.5,0.12*cam.s);
+  scn.lines.forEach(l=>{ ctx.beginPath(); ctx.moveTo(sx(l[0]),sy(l[1])); ctx.lineTo(sx(l[2]),sy(l[3])); ctx.stroke(); });
+  scn.obst.forEach(o=>{
+    polyPath(o.poly);
+    ctx.fillStyle = OBJ_COLOR[o.kind]||'#a8a29e'; ctx.fill();
+    ctx.strokeStyle='#64748b'; ctx.lineWidth=1; ctx.stroke();
+    if(OBJ_NAME[o.kind] && o.kind!=='wall' && o.kind!=='car' && cam.s>12){
+      const cx=o.poly.reduce((a,p)=>a+p[0],0)/o.poly.length, cy=o.poly.reduce((a,p)=>a+p[1],0)/o.poly.length;
+      ctx.fillStyle='#7f1d1d'; ctx.font='bold 11px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(OBJ_NAME[o.kind],sx(cx),sy(cy)); ctx.textAlign='start'; ctx.textBaseline='alphabetic';
+    }
+  });
+}
+function trackPoints(){
+  const w=wheelsLocal(), b=bodyLocal(), pts=[];
+  if(ui.tFront){ pts.push([w.FL,'--front',2.5],[w.FR,'--front',2.5]); }
+  if(ui.tRear){ pts.push([w.RL,'--rear',2.5],[w.RR,'--rear',2.5]); }
+  if(ui.tCorner){ b.forEach(q=>pts.push([q,'--corner',1.3])); }
+  if(ui.tAxle){ pts.push([[0,0],'--axle',2]); }
+  return pts;
+}
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function drawTraces(){
+  if(trace.length<2) return;
+  trackPoints().forEach(([q,col,lw])=>{
+    ctx.strokeStyle=css(col); ctx.lineWidth=lw;
+    let i=1;
+    while(i<trace.length){
+      const d=trace[i].d; ctx.setLineDash(d<0?[6,4]:[]); ctx.globalAlpha = d<0?0.85:1;
+      ctx.beginPath();
+      let p=local2world(trace[i-1],q[0],q[1]); ctx.moveTo(sx(p[0]),sy(p[1]));
+      while(i<trace.length && trace[i].d===d){ p=local2world(trace[i],q[0],q[1]); ctx.lineTo(sx(p[0]),sy(p[1])); i++; }
+      ctx.stroke();
+    }
+  });
+  ctx.setLineDash([]); ctx.globalAlpha=1;
+}
+function drawPrediction(){
+  if(!ui.tPred) return;
+  const w=wheelsLocal(), pts=[[w.FL,'--front'],[w.FR,'--front'],[w.RL,'--rear'],[w.RR,'--rear']];
+  const n=60, len=6;
+  ctx.lineWidth=1; ctx.setLineDash([2,4]); ctx.globalAlpha=0.6;
+  pts.forEach(([q,col])=>{
+    ctx.strokeStyle=css(col);
+    for(const dir of [1,-1]){
+      let p=Object.assign({},pose); ctx.beginPath();
+      let a=local2world(p,q[0],q[1]); ctx.moveTo(sx(a[0]),sy(a[1]));
+      for(let i=0;i<n;i++){ p=advance(p,dir*len/n); a=local2world(p,q[0],q[1]); ctx.lineTo(sx(a[0]),sy(a[1])); }
+      ctx.stroke();
+    }
+  });
+  ctx.setLineDash([]); ctx.globalAlpha=1;
+}
+function ghosts(){
+  if(ui.ghost==='none') return [];
+  if(ui.ghost==='all') return steps.map(r=>r.pose1);
+  const g=[]; let prev=0;
+  steps.forEach(r=>{ if(prev && r.dir!==prev) g.push(r.pose0); prev=r.dir; });
+  if(steps.length) g.unshift(steps[0].pose0);
+  return g;
+}
+function drawCar(p, ghost, hit){
+  const bp=bodyPoly(p);
+  polyPath(bp);
+  if(ghost){ ctx.strokeStyle='rgba(71,85,105,.45)'; ctx.lineWidth=1; ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]); return; }
+  ctx.fillStyle = hit ? 'rgba(239,68,68,.35)' : 'rgba(59,130,246,.18)'; ctx.fill();
+  ctx.strokeStyle = hit ? '#dc2626' : '#1d4ed8'; ctx.lineWidth=2; ctx.stroke();
+  // フロントガラス
+  const b=car.wid/2-0.12, fx=car.L-0.15;
+  polyPath([[fx,b],[fx,-b],[fx-0.55,-b+0.08],[fx-0.55,b-0.08]].map(q=>local2world(p,q[0],q[1])));
+  ctx.fillStyle='rgba(30,64,175,.25)'; ctx.fill();
+  // タイヤ
+  const w=wheelsLocal(), tl=0.62, tw=0.2;
+  for(const [k,[lx,ly]] of Object.entries(w)){
+    const a = k[0]==='F' ? wheelSteer(ly) : 0, c=Math.cos(a), s=Math.sin(a);
+    const pts=[[tl/2,tw/2],[tl/2,-tw/2],[-tl/2,-tw/2],[-tl/2,tw/2]].map(([u,v])=>local2world(p, lx+u*c-v*s, ly+u*s+v*c));
+    polyPath(pts); ctx.fillStyle = k[0]==='F' ? css('--front') : '#1f2937'; ctx.fill();
+  }
+  // 進行方向の矢印
+  const tip=local2world(p,car.L+car.foh-0.15,0), l1=local2world(p,car.L+car.foh-0.55,0.25), l2=local2world(p,car.L+car.foh-0.55,-0.25);
+  ctx.beginPath(); ctx.moveTo(sx(tip[0]),sy(tip[1])); ctx.lineTo(sx(l1[0]),sy(l1[1])); ctx.lineTo(sx(l2[0]),sy(l2[1])); ctx.closePath();
+  ctx.fillStyle=hit?'#dc2626':'#1d4ed8'; ctx.fill();
+}
+function draw(){ draw2d(); if(viewMode==='driver') render3d(); }
+function draw2d(){
+  if(!W||!scn) return;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  drawGrid(); drawScenario();
+  ghosts().forEach(g=>drawCar(g,true));
+  drawTraces(); drawPrediction();
+  drawCar(pose,false,hitObstacles().length>0);
+}
+
+// ---------- 表示更新 ----------
+function lr(v,unit,dig=0){ return Math.abs(v)<1e-9 ? '0'+unit+'（中立）' : (v<0?'左 ':'右 ')+Math.abs(v).toFixed(dig)+unit; }
+function updateAll(){
+  document.getElementById('wheelG').setAttribute('transform','rotate('+handle+')');
+  const rev = handle/360;
+  document.getElementById('wheelTxt').innerHTML = lr(handle,'°')+'<br><span class="small">'+(Math.abs(rev)>0? Math.abs(rev).toFixed(2)+' 回転 / ':'')+'タイヤ '+lr(-deg(tireAngle()),'°',1)+'</span>';
+  const R=turnR(), w=wheelsLocal();
+  const fwd=steps.filter(s=>s.dir>0).reduce((a,s)=>a+s.dist,0), bwd=steps.filter(s=>s.dir<0).reduce((a,s)=>a+s.dist,0);
+  let sw=0; for(let i=1;i<steps.length;i++) if(steps[i].dir!==steps[i-1].dir) sw++;
+  const outer = isFinite(R) ? Math.hypot(car.L, Math.abs(R)+car.T/2).toFixed(2)+' m' : '∞（直進）';
+  const drv=document.body.classList.contains('drv');
+  document.getElementById('hud').innerHTML = drv
+    ? '旋回半径 <b>'+outer+'</b>　前進 <b>'+fwd.toFixed(1)+'</b> m・後退 <b>'+bwd.toFixed(1)+'</b> m　切り返し <b>'+sw+'</b> 回'
+    : '向き <b>'+(((deg(pose.th)-90)%360+540)%360-180).toFixed(1)+'°</b>（上=0°）<br>'+
+    '旋回半径（外側前輪） <b>'+outer+'</b><br>'+
+    '走行 前進 <b>'+fwd.toFixed(2)+'</b> m / 後退 <b>'+bwd.toFixed(2)+'</b> m<br>'+
+    '切り返し <b>'+sw+'</b> 回 / ステップ <b>'+steps.length+'</b>';
+  const msg=document.getElementById('msg'), hit=hitObstacles();
+  if(hit.length){ msg.className='ng'; msg.textContent='⚠ 接触しています（'+[...new Set(hit.map(o=>OBJ_NAME[o.kind]||'障害物'))].join('・')+'）'; }
+  else if(inTarget()){ msg.className='ok'; msg.textContent='✅ 枠内に駐車できました'; }
+  else { msg.className=''; msg.textContent=''; }
+  document.getElementById('btnUndo').disabled = !steps.length;
+  draw();
+}
+
+// ---------- ハンドル操作 ----------
+function setHandle(v){ handle = Math.max(-car.lock, Math.min(car.lock, v)); updateAll(); }
+const wheelEl=document.getElementById('wheel');
+let wDrag=null;
+function wAngle(e){ const r=wheelEl.getBoundingClientRect(); return deg(Math.atan2(e.clientY-(r.top+r.height/2), e.clientX-(r.left+r.width/2))); }
+wheelEl.addEventListener('pointerdown',e=>{ wDrag={a:wAngle(e)}; wheelEl.setPointerCapture(e.pointerId); wheelEl.classList.add('drag'); });
+wheelEl.addEventListener('pointermove',e=>{
+  if(!wDrag) return;
+  const a=wAngle(e); let d=a-wDrag.a; if(d>180)d-=360; if(d<-180)d+=360;
+  wDrag.a=a; setHandle(handle+d);
+});
+const wEnd=()=>{ wDrag=null; wheelEl.classList.remove('drag'); };
+wheelEl.addEventListener('pointerup',wEnd); wheelEl.addEventListener('pointercancel',wEnd);
+wheelEl.addEventListener('dblclick',()=>setHandle(0));
+document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{ const v=b.dataset.h; setHandle(v==='lock'?car.lock:v==='-lock'?-car.lock:0); });
+document.querySelectorAll('[data-dh]').forEach(b=>b.onclick=()=>setHandle(handle+Number(b.dataset.dh)));
+
+// ---------- 前進・後退（長押し連続） ----------
+function holdBtn(el, fn){
+  let t1=null,t2=null;
+  const stop=()=>{ clearTimeout(t1); clearInterval(t2); t1=t2=null; };
+  el.addEventListener('pointerdown',e=>{ e.preventDefault(); fn(); t1=setTimeout(()=>{ t2=setInterval(fn,110); },400); });
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,stop));
+  el.addEventListener('contextmenu',e=>e.preventDefault());
+}
+holdBtn(document.getElementById('btnFwd'),()=>doStep(1));
+holdBtn(document.getElementById('btnRev'),()=>doStep(-1));
+document.getElementById('btnUndo').onclick=undo;
+document.getElementById('btnClear').onclick=clearTrace;
+document.getElementById('btnReset').onclick=()=>{ scn=buildScenario(ui.scn); resetCar(); };
+
+// ---------- 画面操作（パン・ズーム・配置） ----------
+const ptrs=new Map(); let pan=null, pinch=null, carDrag=null;
+function pointInPoly(x,y,poly){ let inside=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const [xi,yi]=poly[i],[xj,yj]=poly[j]; if(((yi>y)!==(yj>y)) && x<(xj-xi)*(y-yi)/(yj-yi)+xi) inside=!inside; } return inside; }
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
+  if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinch={d:Math.hypot(a.x-b.x,a.y-b.y), s:cam.s}; pan=null; carDrag=null; return; }
+  const X=wx(e.offsetX), Y=wy(e.offsetY);
+  if(placing && pointInPoly(X,Y,bodyPoly(pose))) carDrag={dx:pose.x-X, dy:pose.y-Y};
+  else pan={x:e.offsetX,y:e.offsetY,cx:cam.x,cy:cam.y};
+});
+cv.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
+  if(pinch && ptrs.size===2){ const [a,b]=[...ptrs.values()]; cam.s=Math.max(3,Math.min(300,pinch.s*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d)); draw(); return; }
+  if(carDrag){ pose.x=wx(e.offsetX)+carDrag.dx; pose.y=wy(e.offsetY)+carDrag.dy; clearTrace(); return; }
+  if(pan){ cam.x=pan.cx-(e.offsetX-pan.x)/cam.s; cam.y=pan.cy+(e.offsetY-pan.y)/cam.s; draw(); }
+});
+const cEnd=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null; if(!ptrs.size){ pan=null; carDrag=null; } };
+cv.addEventListener('pointerup',cEnd); cv.addEventListener('pointercancel',cEnd);
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const X=wx(e.offsetX), Y=wy(e.offsetY), k=Math.exp(-e.deltaY*0.0015);
+  cam.s=Math.max(3,Math.min(300,cam.s*k));
+  cam.x=X-(e.offsetX-W/2)/cam.s; cam.y=Y+(e.offsetY-H/2)/cam.s; draw();
+},{passive:false});
+function fitView(){
+  const pts=[...bodyPoly(pose)];
+  scn.obst.forEach(o=>pts.push(...o.poly)); if(scn.target) pts.push(...scn.target);
+  scn.lines.forEach(l=>pts.push([l[0],l[1]],[l[2],l[3]]));
+  if(pts.length<8) pts.push([pose.x-8,pose.y-8],[pose.x+8,pose.y+8]);
+  const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const hud=document.getElementById('hud'), top=document.body.classList.contains('drv')?0:hud.offsetTop+hud.offsetHeight+6, h=Math.max(100,(H||400)-top);
+  cam.s=Math.max(3,Math.min(120, Math.min((W||600)/(x1-x0+2),h/(y1-y0+2))));
+  cam.x=(x0+x1)/2; cam.y=(y0+y1)/2+top/2/cam.s;
+  draw();
+}
+function togglePlace(v){
+  placing = v===undefined ? !placing : v;
+  const b=document.getElementById('btnPlace'); b.classList.toggle('on',placing);
+  document.getElementById('placeRot').style.display = placing?'flex':'none';
+}
+document.getElementById('btnPlace').onclick=()=>togglePlace();
+document.getElementById('btnFit').onclick=fitView;
+document.getElementById('btnFollow').onclick=e=>{ follow=!follow; e.currentTarget.classList.toggle('on',follow); if(follow){cam.x=pose.x;cam.y=pose.y;draw();} };
+
+// 配置モードの回転ボタン
+const rot=document.createElement('div');
+rot.id='placeRot'; rot.className='row';
+rot.style.cssText='position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:none;background:#fff;border:1px solid #d1d5db;border-radius:8px;padding:6px;box-shadow:0 2px 6px rgba(0,0,0,.1)';
+rot.innerHTML='<span class="small">車をドラッグで移動／向き</span><button data-r="15">⟲15°</button><button data-r="1">⟲1°</button><button data-r="-1">⟳1°</button><button data-r="-15">⟳15°</button><button data-r="0">完了</button>';
+document.getElementById('view').appendChild(rot);
+rot.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const r=Number(b.dataset.r); if(!r){togglePlace(false);return;} pose.th+=rad(r); clearTrace(); });
+
+// ---------- 表示設定 ----------
+const ckMap={tFront:'tFront',tRear:'tRear',tCorner:'tCorner',tAxle:'tAxle',tPred:'tPred',tRand:'rand'};
+Object.keys(ckMap).forEach(id=>{ const k=ckMap[id], el=document.getElementById(id); el.checked=ui[k]; el.onchange=()=>{ ui[k]=el.checked; saveUI(); draw(); }; });
+const stepSel=document.getElementById('stepSel'); stepSel.value=String(ui.step); stepSel.onchange=()=>{ ui.step=Number(stepSel.value); saveUI(); };
+const ghostSel=document.getElementById('ghostSel'); ghostSel.value=ui.ghost; ghostSel.onchange=()=>{ ui.ghost=ghostSel.value; saveUI(); draw(); };
+const scnSel=document.getElementById('scn'); if(![...scnSel.options].some(o=>o.value===ui.scn)) ui.scn='garage'; scnSel.value=ui.scn; scnSel.onchange=()=>loadScenario(scnSel.value);
+
+// ---------- キー操作（押しっぱなし・同時押し対応。e.code なので日本語入力中でも動く） ----------
+const KEYMAP={ArrowUp:'fwd',KeyW:'fwd',ArrowDown:'rev',KeyS:'rev',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
+const held=new Set(); let keyTimer=null, keyTick=0;
+function keyAct(a,shift){
+  if(a==='fwd') doStep(1); else if(a==='rev') doStep(-1);
+  else if(a==='left') setHandle(shift?-car.lock:handle-30); else if(a==='right') setHandle(shift?car.lock:handle+30);
+}
+function keyLoop(){
+  keyTick++;
+  if(keyTick<4) return; // 押し始め約0.35秒は単発
+  const steer=(held.has('right')?1:0)-(held.has('left')?1:0), move=(held.has('fwd')?1:0)-(held.has('rev')?1:0);
+  if(steer) setHandle(handle+steer*30);
+  if(move) doStep(move);
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||document.getElementById('dlg').open) return;
+  const a=KEYMAP[e.code];
+  if(a){
+    e.preventDefault();
+    if(e.repeat) return;
+    if(!held.has(a)){ held.add(a); keyAct(a,e.shiftKey); keyTick=0; }
+    if(!keyTimer) keyTimer=setInterval(keyLoop,100);
+    return;
+  }
+  if(e.code==='KeyC') setHandle(0);
+  else if(e.code==='KeyZ'||e.code==='Backspace'){ undo(); e.preventDefault(); }
+});
+document.addEventListener('keyup',e=>{
+  const a=KEYMAP[e.code]; if(!a) return;
+  held.delete(a); if(!held.size){ clearInterval(keyTimer); keyTimer=null; }
+});
+window.addEventListener('blur',()=>{ held.clear(); clearInterval(keyTimer); keyTimer=null; });
+
+// ---------- 車両設定 ----------
+const dlg=document.getElementById('dlg');
+const F={sLen:'len',sWid:'wid',sL:'L',sT:'T',sFoh:'foh',sMax:'max',sLock:'lock'};
+function readDlg(){ const c={}; for(const [id,k] of Object.entries(F)) c[k]=Number(document.getElementById(id).value); return c; }
+function rminOf(c){ return Math.hypot(c.L, c.L/Math.tan(rad(c.max))+c.T/2); }
+function fillDlg(c){ for(const [id,k] of Object.entries(F)) document.getElementById(id).value=c[k]; document.getElementById('sRmin').value=rminOf(c).toFixed(2); infoDlg(); }
+function infoDlg(){
+  const c=readDlg(), R=c.L/Math.tan(rad(c.max));
+  const outer=Math.hypot(c.L,R+c.T/2), r=c.len-c.L-c.foh;
+  const ok = c.len>0&&c.wid>0&&c.L>0&&c.T>0&&c.foh>=0&&r>=0&&c.max>0&&c.max<70&&c.lock>0;
+  document.getElementById('sInfo').innerHTML = ok
+    ? '最小回転半径は外側前輪の中心で計算（カタログ値と同じ定義）。半径を入れると最大切れ角を、切れ角を入れると半径を自動計算<br>リアオーバーハング '+r.toFixed(2)+' m ／ ステアリングギア比 '+(c.lock/c.max).toFixed(1)+'<br>※ FF車は前輪が駆動・操舵。低速の軌跡は後軸中心を回転中心とする幾何モデルで計算'
+    : '<span style="color:#dc2626">入力値を確認してください</span>';
+  return ok;
+}
+dlg.addEventListener('input',e=>{
+  const c=readDlg(), rEl=document.getElementById('sRmin');
+  if(e.target===rEl){
+    const r=Number(rEl.value), Rc=Math.sqrt(Math.max(0,r*r-c.L*c.L))-c.T/2;
+    if(Rc>0) document.getElementById('sMax').value=deg(Math.atan(c.L/Rc)).toFixed(1);
+  }else if(c.L>0&&c.max>0&&c.max<70) rEl.value=rminOf(c).toFixed(2);
+  infoDlg();
+});
+document.getElementById('btnSet').onclick=()=>{ fillDlg(car); dlg.showModal(); };
+const presetSel=document.getElementById('sPreset');
+PRESETS.forEach((p,i)=>presetSel.add(new Option(p.name,i)));
+presetSel.onchange=()=>{
+  const pr=PRESETS[presetSel.value]; if(!pr) return;
+  const c=Object.assign({},pr.c);
+  if(c.rmin){ const R=Math.sqrt(c.rmin*c.rmin-c.L*c.L)-c.T/2; c.max=Number(deg(Math.atan(c.L/R)).toFixed(1)); delete c.rmin; }
+  fillDlg(c); presetSel.value='';
+};
+document.getElementById('sCancel').onclick=()=>dlg.close();
+document.getElementById('sOk').onclick=()=>{
+  if(!infoDlg()) return;
+  car=readDlg(); localStorage.setItem(LS_CAR,JSON.stringify(car));
+  dlg.close(); handle=Math.max(-car.lock,Math.min(car.lock,handle));
+  loadScenario(ui.scn);
+};
+
+// ---------- 運転席ビュー（Three.js を動的に読み込み。オフライン時は上からの表示のみ） ----------
+const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js';
+const cv3=document.getElementById('cv3');
+let viewMode='top', R3=null, threeLoading=false;
+function loadThree(cb){
+  if(window.THREE) return cb();
+  if(threeLoading) return; threeLoading=true;
+  const el=document.getElementById('load3d'); el.textContent='3D表示を読み込み中…';
+  const sc=document.createElement('script'); sc.src=THREE_URL;
+  sc.onload=()=>{ el.textContent=''; cb(); };
+  sc.onerror=()=>{ threeLoading=false; el.textContent='3D表示の読み込みに失敗しました（ネット接続が必要です）'; };
+  document.head.appendChild(sc);
+}
+function setView(mode){
+  viewMode=mode; ui.view=mode; saveUI();
+  document.body.classList.toggle('drv',mode==='driver');
+  document.getElementById('btnView').textContent = mode==='driver' ? '🗺 上から' : '👁 運転席';
+  if(mode==='driver') loadThree(()=>{ init3d(); resize(); fitView(); });
+  resize(); fitView(); updateAll();
+}
+function setMini(v){ ui.mini=v; saveUI(); document.body.classList.toggle('mini',v); resize(); fitView(); }
+document.getElementById('btnView').onclick=()=>setView(viewMode==='driver'?'top':'driver');
+const tMini=document.getElementById('tMini'); tMini.checked=ui.mini!==false; tMini.onchange=()=>setMini(tMini.checked);
+document.body.classList.toggle('mini',tMini.checked);
+
+function init3d(){
+  if(R3) return;
+  const T=THREE, renderer=new T.WebGLRenderer({canvas:cv3,antialias:true});
+  renderer.setPixelRatio(window.devicePixelRatio||1);
+  renderer.setScissorTest(true);
+  const scene=new T.Scene(); scene.background=new T.Color(0xbfdbfe);
+  scene.add(new T.AmbientLight(0xffffff,0.65));
+  const sun=new T.DirectionalLight(0xffffff,0.6); sun.position.set(-20,-30,40); scene.add(sun);
+  const ground=new T.Mesh(new T.PlaneGeometry(400,400),new T.MeshLambertMaterial({color:0x9ca3af,side:T.DoubleSide}));
+  scene.add(ground);
+  const mk=(fov)=>{ const c=new T.PerspectiveCamera(fov,1,0.05,300); c.up.set(0,0,1); return c; };
+  R3={T,renderer,scene,stat:null,statScn:null,car:null,carKey:'',cams:{front:mk(55),rear:mk(22),left:mk(30),right:mk(30)}};
+}
+function mat(color,opt){ return new R3.T.MeshLambertMaterial(Object.assign({color,side:R3.T.DoubleSide},opt||{})); }
+function extrude(poly,h,z0,material){
+  const T=R3.T, sh=new T.Shape(poly.map(p=>new T.Vector2(p[0],p[1])));
+  const m=new T.Mesh(new T.ExtrudeGeometry(sh,{depth:h,bevelEnabled:false}),material); m.position.z=z0; return m;
+}
+function flat(poly,z,material){
+  const T=R3.T, m=new T.Mesh(new T.ShapeGeometry(new T.Shape(poly.map(p=>new T.Vector2(p[0],p[1])))),material); m.position.z=z; return m;
+}
+const CAR_COLORS=[0xe5e7eb,0x1f2937,0x991b1b,0x1e40af,0x6b7280,0xf5f5f4,0x065f46];
+function shrink(poly,k){ const cx=poly.reduce((a,p)=>a+p[0],0)/poly.length, cy=poly.reduce((a,p)=>a+p[1],0)/poly.length; return poly.map(p=>[cx+(p[0]-cx)*k,cy+(p[1]-cy)*k]); }
+function buildStatic(){
+  const T=R3.T, g=new T.Group();
+  if(scn.target) g.add(flat(scn.target,0.004,new T.MeshBasicMaterial({color:0x22c55e,transparent:true,opacity:0.35,side:T.DoubleSide})));
+  const white=new T.MeshBasicMaterial({color:0xffffff,side:T.DoubleSide});
+  scn.lines.forEach(l=>{ const dx=l[2]-l[0], dy=l[3]-l[1], len=Math.hypot(dx,dy), w=0.12;
+    const m=new T.Mesh(new T.PlaneGeometry(len,w),white); m.position.set((l[0]+l[2])/2,(l[1]+l[3])/2,0.006); m.rotation.z=Math.atan2(dy,dx); g.add(m); });
+  (scn.zones||[]).forEach(z=>g.add(extrude(z.poly,0.12,0,mat(0xd6c7a1))));
+  let ci=0;
+  scn.obst.forEach(o=>{
+    if(o.kind==='car'){
+      const c=CAR_COLORS[ci++%CAR_COLORS.length];
+      g.add(extrude(o.poly,0.65,0.25,mat(c)));
+      g.add(extrude(shrink(o.poly,0.78),0.6,0.9,mat(0x334155)));
+    }else if(o.kind==='wall') g.add(extrude(o.poly,1.5,0,mat(0xa8a29e)));
+    else if(o.kind==='post') g.add(extrude(o.poly,1.1,0,mat(0xdc2626)));
+    else if(o.kind==='bike') g.add(extrude(o.poly,1.0,0,mat(0x0ea5e9,{transparent:true,opacity:0.85})));
+    else g.add(extrude(o.poly,1.0,0,mat(0x78716c)));
+  });
+  return g;
+}
+function buildCar(){
+  const T=R3.T, g=new T.Group(), r=roh(), f=car.L+car.foh;
+  const body=new T.Mesh(new T.BoxGeometry(car.len,car.wid,0.5),mat(0x2563eb));
+  body.position.set((f-r)/2,0,0.3+0.25); g.add(body);
+  const wg=new T.CylinderGeometry(0.31,0.31,0.2,20), wm=mat(0x111827);
+  g.wheels={};
+  for(const [k,[lx,ly]] of Object.entries(wheelsLocal())){
+    const w=new T.Mesh(wg,wm); w.position.set(lx,ly,0.31); g.add(w); g.wheels[k]=w;
+  }
+  return g;
+}
+function eyeLocal(){ return {x:car.L*0.42, y:-(car.wid/2-0.45), z:1.25}; } // 右ハンドル
+function aim(c, lx,ly,lz, yaw,pitch){
+  const [x,y]=local2world(pose,lx,ly), a=pose.th+yaw;
+  c.position.set(x,y,lz);
+  c.lookAt(x+Math.cos(a)*Math.cos(pitch), y+Math.sin(a)*Math.cos(pitch), lz+Math.sin(pitch));
+}
+function renderView(c, rect, flip, Wc, Hc){
+  const T=R3.T, r=R3.renderer, x=rect[0]*Wc, w=rect[2]*Wc, h=rect[3]*Hc, y=Hc-(rect[1]*Hc)-h;
+  c.aspect=w/h; c.updateProjectionMatrix();
+  if(flip){ c.projectionMatrix.premultiply(new T.Matrix4().makeScale(-1,1,1)); c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); }
+  r.setViewport(x,y,w,h); r.setScissor(x,y,w,h); r.render(R3.scene,c);
+}
+function mirrorRect(id){
+  const v=document.getElementById('view').getBoundingClientRect(), m=document.getElementById(id).getBoundingClientRect();
+  return [(m.left+4-v.left)/v.width,(m.top+4-v.top)/v.height,(m.width-8)/v.width,(m.height-8)/v.height];
+}
+function render3d(){
+  if(!R3||!scn) return;
+  const T=R3.T, Wc=cv3.clientWidth, Hc=cv3.clientHeight; if(!Wc||!Hc) return;
+  if(R3.statScn!==scn){ if(R3.stat) R3.scene.remove(R3.stat); R3.stat=buildStatic(); R3.scene.add(R3.stat); R3.statScn=scn; }
+  const key=[car.len,car.wid,car.L,car.T,car.foh].join();
+  if(R3.carKey!==key){ if(R3.car) R3.scene.remove(R3.car); R3.car=buildCar(); R3.scene.add(R3.car); R3.carKey=key; }
+  R3.car.position.set(pose.x,pose.y,0); R3.car.rotation.z=pose.th;
+  for(const k of ['FL','FR']) R3.car.wheels[k].rotation.z=wheelSteer(wheelsLocal()[k][1]);
+  const e=eyeLocal(), C=R3.cams;
+  // 前方：横の視野が約80°になるよう縦の視野を決める
+  C.front.fov=Math.min(50,deg(2*Math.atan(Math.tan(rad(35))*Hc/Wc)));
+  aim(C.front,e.x,e.y,e.z,0,rad(-2));
+  aim(C.rear,e.x+0.5,0,1.25,Math.PI,rad(-6));
+  const mx=car.L*0.62, my=car.wid/2+0.12;
+  aim(C.left,mx,my,1.0,Math.PI-rad(14),rad(-12));
+  aim(C.right,mx,-my,1.0,Math.PI+rad(14),rad(-12));
+  R3.renderer.setScissorTest(true);
+  renderView(C.front,[0,0,1,1],false,Wc,Hc);
+  renderView(C.rear,mirrorRect('mRear'),true,Wc,Hc);
+  renderView(C.left,mirrorRect('mLeft'),true,Wc,Hc);
+  renderView(C.right,mirrorRect('mRight'),true,Wc,Hc);
+}
+
+window.addEventListener('resize',resize);
+resize();
+loadScenario(ui.scn);
+if(ui.view==='driver') setView('driver');
+</script>
+</body>
+</html>
