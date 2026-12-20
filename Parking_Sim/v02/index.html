@@ -39,6 +39,12 @@ body.drv #load3d{position:absolute;left:50%;top:45%;transform:translate(-50%,-50
 body.drv #load3d:empty{display:none}
 body.drv #cv{display:none}
 body.drv.mini #cv{display:block;inset:auto;left:27%;bottom:calc(20% + 4px);width:46%;height:36%;border:2px solid #374151;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+body.drv.mini.mp-tl #cv{left:1.5%;top:3%;bottom:auto;width:30%;height:38%}
+body.drv.mini.mp-tr #cv{left:auto;right:1.5%;top:3%;bottom:auto;width:30%;height:38%}
+body.drv.lookback #dash,body.drv.lookback .mirror{display:none}
+#btnLook{display:none;position:absolute;right:10px;bottom:calc(20% + 8px);z-index:2}
+body.drv.looking #btnLook{display:block}
+body.drv.lookback #btnLook{bottom:12px}
 body.drv #legend{display:none}
 body.drv #hud{left:0;right:0;top:auto;bottom:0;background:none;border:none;color:#e5e7eb;font-size:11px;line-height:1.4;text-align:center;padding:0 6px 6px}
 body.drv #hud b{color:#fff}
@@ -102,7 +108,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
   <button id="btnPlace" title="ドラッグで車を移動・回転ボタンで向きを変える">✋ 配置</button>
   <span class="sp"></span>
   <button id="btnView" title="上から／運転席の表示を切り替え">👁 運転席</button>
-  <label class="ck" id="miniWrap" title="運転席表示のときに上からの図を小さく表示"><input type="checkbox" id="tMini">🗺 ミニマップ</label>
+  <label class="ck" id="miniWrap" title="運転席表示のときに上からの図を小さく表示"><input type="checkbox" id="tMini">🗺 ミニマップ<select id="miniPos" title="ミニマップの位置"><option value="bc">下中央</option><option value="tl">左上</option><option value="tr">右上</option></select></label>
   <button id="btnFit" title="全体表示">⤢ 全体</button>
   <button id="btnFollow" title="車を追従">🎯 追従</button>
   <button id="btnSet">⚙ 車両設定</button>
@@ -115,6 +121,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
     <div class="mirror" id="mLeft"><span>左ミラー</span></div>
     <div class="mirror" id="mRight"><span>右ミラー</span></div>
     <div id="load3d"></div>
+    <button id="btnLook" title="ダブルクリックでも戻ります">👀 正面に戻す</button>
     <canvas id="cv"></canvas>
     <div id="hud"></div>
     <div id="msg"></div>
@@ -215,7 +222,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v02_2026-12-20.2';
+const APP_VERSION = 'v02_2026-12-20.3';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
@@ -742,6 +749,23 @@ function setView(mode){
 }
 function setMini(v){ ui.mini=v; saveUI(); document.body.classList.toggle('mini',v); resize(); fitView(); }
 document.getElementById('btnView').onclick=()=>setView(viewMode==='driver'?'top':'driver');
+const miniPos=document.getElementById('miniPos'); miniPos.value=ui.miniPos||'bc';
+function setMiniPos(v){ ui.miniPos=v; saveUI(); ['bc','tl','tr'].forEach(k=>document.body.classList.toggle('mp-'+k,k===v)); resize(); fitView(); }
+miniPos.onchange=()=>setMiniPos(miniPos.value); miniPos.onclick=e=>e.stopPropagation();
+['bc','tl','tr'].forEach(k=>document.body.classList.toggle('mp-'+k,k===miniPos.value));
+// 首振り：運転席表示の画面をドラッグで見渡す（左右±170°・上下±35°）
+const look={yaw:0,pitch:0}; let lookDrag=null;
+function setLook(y,p){
+  look.yaw=Math.max(-rad(170),Math.min(rad(170),y)); look.pitch=Math.max(-rad(35),Math.min(rad(35),p));
+  document.body.classList.toggle('looking',Math.abs(look.yaw)>0.02||Math.abs(look.pitch)>0.02);
+  document.body.classList.toggle('lookback',Math.abs(look.yaw)>rad(75));
+  render3d();
+}
+cv3.addEventListener('pointerdown',e=>{ cv3.setPointerCapture(e.pointerId); lookDrag={x:e.clientX,y:e.clientY,yaw:look.yaw,pitch:look.pitch}; });
+cv3.addEventListener('pointermove',e=>{ if(!lookDrag) return; const k=rad(0.25); setLook(lookDrag.yaw+(e.clientX-lookDrag.x)*k, lookDrag.pitch+(e.clientY-lookDrag.y)*k); });
+['pointerup','pointercancel'].forEach(ev=>cv3.addEventListener(ev,()=>lookDrag=null));
+cv3.addEventListener('dblclick',()=>setLook(0,0));
+document.getElementById('btnLook').onclick=()=>setLook(0,0);
 const tMini=document.getElementById('tMini'); tMini.checked=ui.mini!==false; tMini.onchange=()=>setMini(tMini.checked);
 document.body.classList.toggle('mini',tMini.checked);
 
@@ -826,13 +850,14 @@ function render3d(){
   const e=eyeLocal(), C=R3.cams;
   // 前方：横の視野が約80°になるよう縦の視野を決める
   C.front.fov=Math.min(50,deg(2*Math.atan(Math.tan(rad(35))*Hc/Wc)));
-  aim(C.front,e.x,e.y,e.z,0,rad(-2));
+  aim(C.front,e.x,e.y,e.z,look.yaw,rad(-2)+look.pitch);
   aim(C.rear,e.x+0.5,0,1.25,Math.PI,rad(-6));
   const mx=car.L*0.62, my=car.wid/2+0.12;
   aim(C.left,mx,my,1.0,Math.PI-rad(14),rad(-12));
   aim(C.right,mx,-my,1.0,Math.PI+rad(14),rad(-12));
   R3.renderer.setScissorTest(true);
   renderView(C.front,[0,0,1,1],false,Wc,Hc);
+  if(document.body.classList.contains('lookback')) return;
   renderView(C.rear,mirrorRect('mRear'),true,Wc,Hc);
   renderView(C.left,mirrorRect('mLeft'),true,Wc,Hc);
   renderView(C.right,mirrorRect('mRight'),true,Wc,Hc);
