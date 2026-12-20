@@ -54,7 +54,8 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
   #panel{width:auto;border-left:none;border-top:1px solid var(--line);flex-direction:row;flex-wrap:wrap;padding:6px;gap:6px;max-height:48%}
   #panel .sec{flex:1 1 150px;padding:6px}
   #wheel{width:120px;height:120px}
-  .sec.opt{display:none}
+  .sec.opt{flex:1 1 100%}
+  .sec.opt .keyhelp{display:none}
   #legend{display:none}
   #hud{font-size:10px;line-height:1.45;padding:3px 6px;left:4px;top:4px}
   .go{padding:10px 4px}
@@ -160,7 +161,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
         </select>
         <label class="ck"><input type="checkbox" id="tPred" checked>予測円弧</label>
       </div>
-      <p class="small" style="margin:6px 0 0">キー操作：↑/W 前進・↓/S 後退・←→ ハンドル30°（Shiftで全切り）・C 中立・Z 戻す<br>画面：ドラッグで移動・ホイール／ピンチで拡大縮小</p>
+      <p class="small keyhelp" style="margin:6px 0 0">キー操作：↑/W 前進・↓/S 後退・←→ ハンドル30°（Shiftで全切り）・C 中立・Z 戻す<br>画面：ドラッグで移動・ホイール／ピンチで拡大縮小</p>
     </div>
   </div>
 </div>
@@ -187,7 +188,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v01_2026-12-20.7';
+const APP_VERSION = 'v01_2026-12-20.8';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
