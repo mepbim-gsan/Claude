@@ -222,7 +222,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v02_2026-12-20.3';
+const APP_VERSION = 'v02_2026-12-20.4';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
@@ -310,10 +310,11 @@ function buildScenario(id){
   if(id==='parallelNarrow') return pc(car.len+1.3);
   if(id==='alley'){ // 手描き図: 道路5.0／通路4.0×10.0（入口左に隅切り）／通路右下は乗り上げ可の縁石（幅1.35、ポスト・自転車あり）／奥に2.7＋2.6・奥行5.2
     const Rw=5.0, PW=4.0, PL=10.0, SW1=2.7, SW2=2.6, SD=5.2, CW=1.35, CL=4.8, ch=[1.7,2.2], y0=-PL, y1=-PL-SD, xr=SW1+SW2, xc=xr-CW, t=0.2;
-    const wall=(poly)=>s.obst.push({poly,kind:'wall'});
+    const wall=(poly,h)=>s.obst.push({poly,kind:'wall',h});
     wall(rect(-15,-t,-ch[0],0));                         // 道路端（左）
-    const cl=Math.hypot(ch[0],ch[1]); wall(rrect(-ch[0]/2-0.07,-ch[1]/2-0.07,cl,t,Math.atan2(-ch[1],ch[0]))); // 隅切り
-    wall(rect(-t,y1,0,-ch[1]));                          // 通路・駐車場の左壁
+    const cl=Math.hypot(ch[0],ch[1]); wall(rrect(-ch[0]/2-0.07,-ch[1]/2-0.07,cl,t,Math.atan2(-ch[1],ch[0])),0.3); // 隅切り（立ち上がり0.3m）
+    wall(rect(-t,y0,0,-ch[1]),0.3);                     // 通路の左側（立ち上がり0.3m）
+    wall(rect(-t,y1,0,y0));                              // 駐車場の左壁
     wall(rect(PW,-t,20,0));                              // 道路端（右）
     wall(rect(PW,-(PL-CL),PW+t,0));                      // 通路の右壁
     wall(rect(xc,-(PL-CL),xr+t,-(PL-CL)+t));             // 縁石エリアの上端
@@ -805,7 +806,7 @@ function buildStatic(){
       const c=CAR_COLORS[ci++%CAR_COLORS.length];
       g.add(extrude(o.poly,0.65,0.25,mat(c)));
       g.add(extrude(shrink(o.poly,0.78),0.6,0.9,mat(0x334155)));
-    }else if(o.kind==='wall'){ g.add(extrude(o.poly,1.5,0,mat(0xe8d8b8))); g.add(extrude(o.poly,0.08,1.5,mat(0x8b6b4a))); }
+    }else if(o.kind==='wall'){ const h=o.h||1.5; g.add(extrude(o.poly,h,0,mat(0xe8d8b8))); g.add(extrude(o.poly,0.08,h,mat(0x8b6b4a))); }
     else if(o.kind==='post') g.add(extrude(o.poly,1.1,0,mat(0xdc2626)));
     else if(o.kind==='bike') g.add(extrude(o.poly,1.0,0,mat(0x0ea5e9,{transparent:true,opacity:0.85})));
     else g.add(extrude(o.poly,1.0,0,mat(0x78716c)));
