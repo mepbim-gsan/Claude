@@ -65,11 +65,18 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 <header>
   <h1>🚗 駐車練習 軌跡シミュレーター<span class="app-ver"></span></h1>
   <select id="scn" title="シナリオ">
-    <option value="garage">車庫入れ（後退・直角）</option>
-    <option value="parallel">縦列駐車</option>
+    <option value="garage">① 車庫入れ（後退・右側）</option>
+    <option value="garageL">② 車庫入れ（後退・左側）</option>
+    <option value="garageNarrow">③ 狭い車庫入れ（枠2.3m・通路5.5m）</option>
+    <option value="frontIn">④ 前向き駐車</option>
+    <option value="diag">⑤ 斜め駐車（45°・前進）</option>
+    <option value="home">⑥ 自宅車庫（狭い道から後退）</option>
+    <option value="parallel">⑦ 縦列駐車</option>
+    <option value="parallelNarrow">⑧ 縦列駐車（狭い）</option>
     <option value="free">フリー（障害物なし）</option>
   </select>
   <button id="btnReset" title="スタート位置に戻す">⟲ リセット</button>
+  <label class="ck" title="リセット時にスタート位置を少しずらす"><input type="checkbox" id="tRand">🎲 ランダム</label>
   <button id="btnPlace" title="ドラッグで車を移動・回転ボタンで向きを変える">✋ 配置</button>
   <span class="sp"></span>
   <button id="btnFit" title="全体表示">⤢ 全体</button>
@@ -178,7 +185,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v01_2026-12-20.3';
+const APP_VERSION = 'v01_2026-12-20.4';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
@@ -199,32 +206,75 @@ function parkedCar(cx,cy,vertical){
   const a=car.len/2, b=car.wid/2;
   return vertical ? rect(cx-b,cy-a,cx+b,cy+a) : rect(cx-a,cy-b,cx+a,cy+b);
 }
+function rrect(cx,cy,len,wid,th){ const c=Math.cos(th),sn=Math.sin(th),a=len/2,b=wid/2; return [[a,b],[a,-b],[-a,-b],[-a,b]].map(([u,v])=>[cx+u*c-v*sn,cy+u*sn+v*c]); }
+function mirrorScn(s){
+  const m=p=>[-p[0],p[1]];
+  s.obst.forEach(o=>o.poly=o.poly.map(m).reverse());
+  s.lines=s.lines.map(l=>[-l[0],l[1],-l[2],l[3]]);
+  if(s.target) s.target=s.target.map(m).reverse();
+  s.start={x:-s.start.x,y:s.start.y,th:Math.PI-s.start.th};
+  return s;
+}
+// 直角駐車場: W=枠幅, D=奥行, A=通路幅, front=前向き駐車
+function lotScn(W,D,A,start){
+  const s={obst:[],lines:[],target:null,start};
+  for(let i=-3;i<=4;i++) s.lines.push([i*W,0,i*W,-D]);
+  s.lines.push([-3*W,-D,4*W,-D]);
+  [-3,-2,-1,1,2,3].forEach(i=>s.obst.push({poly:parkedCar(i*W+W/2,-D/2-0.15,true),kind:'car'}));
+  s.obst.push({poly:rect(-3*W-8,-D-0.6,4*W+8,-D-0.3),kind:'wall'});
+  s.obst.push({poly:rect(-3*W-8,A,4*W+8,A+0.3),kind:'wall'});
+  s.target=rect(0,-D,W,0);
+  return s;
+}
 function buildScenario(id){
   const s = {obst:[], lines:[], target:null, start:{x:0,y:0,th:Math.PI/2}};
-  if(id==='garage'){
-    const W=2.5, D=5.0;
-    for(let i=-3;i<=4;i++) s.lines.push([i*W,0,i*W,-D]);
-    s.lines.push([-3*W,-D,4*W,-D]);
-    s.lines.push([-3*W,7,4*W+6,7]);
-    [-3,-2,-1,1,2,3].forEach(i=>s.obst.push({poly:parkedCar(i*W+W/2,-D/2-0.15,true),kind:'car'}));
-    s.obst.push({poly:rect(-3*W-2,-D-0.6,4*W+6,-D-0.3),kind:'wall'});
-    s.obst.push({poly:rect(-3*W-2,7,4*W+6,7.3),kind:'wall'});
-    s.target = rect(0,-D,W,0);
-    s.start = {x:-1.5, y:2.8, th:0};
-  }else if(id==='parallel'){
-    const G=6.5, cy=0.25+car.wid/2;
-    s.obst.push({poly:rect(-12,-0.4,G+12,0),kind:'wall'});
+  const pc = (G)=>{ // 縦列駐車（左側に縁石）。G=スペース長
+    const cy=0.25+car.wid/2;
+    s.obst.push({poly:rect(-14,-0.4,G+14,0),kind:'wall'});
     s.obst.push({poly:parkedCar(-0.3-car.len/2,cy,false),kind:'car'});
     s.obst.push({poly:parkedCar(G+0.3+car.len/2,cy,false),kind:'car'});
-    s.lines.push([-12,cy+car.wid/2+0.3,G+12,cy+car.wid/2+0.3]);
+    s.obst.push({poly:parkedCar(-0.3-car.len*1.5-1.0,cy,false),kind:'car'});
+    s.lines.push([-14,cy+car.wid/2+0.3,G+14,cy+car.wid/2+0.3]);
     s.target = rect(0,0,G,2.3);
     s.start = {x:-0.3-roh(), y:cy+car.wid+1.0, th:Math.PI};
+    return s;
+  };
+  if(id==='garage') return lotScn(2.5,5.0,7.0,{x:-1.5,y:2.8,th:0});
+  if(id==='garageL') return mirrorScn(lotScn(2.5,5.0,7.0,{x:-1.5,y:2.8,th:0}));
+  if(id==='garageNarrow') return lotScn(2.3,5.0,5.5,{x:-1.0,y:2.3,th:0});
+  if(id==='frontIn') return lotScn(2.5,5.0,6.0,{x:-8,y:3.4,th:0});
+  if(id==='diag'){
+    const W=2.5,D=5.0,a=-Math.PI/4,ax=[Math.cos(a),Math.sin(a)],sp=W/Math.sin(Math.PI/4);
+    const stall=i=>{ const x0=i*sp, x1=x0+sp; return [[x0,0],[x1,0],[x1+D*ax[0],D*ax[1]],[x0+D*ax[0],D*ax[1]]]; };
+    for(let i=-3;i<=4;i++) s.lines.push([i*sp,0,i*sp+D*ax[0],D*ax[1]]);
+    [-3,-2,-1,1,2,3].forEach(i=>{ const q=stall(i), cx=(q[0][0]+q[2][0])/2+0.15*ax[0], cy=(q[0][1]+q[2][1])/2+0.15*ax[1]; s.obst.push({poly:rrect(cx,cy,car.len,car.wid,a),kind:'car'}); });
+    const yb=D*ax[1];
+    s.obst.push({poly:rect(-3*sp-8,yb-0.6,4*sp+D*ax[0]+8,yb-0.3),kind:'wall'});
+    s.obst.push({poly:rect(-3*sp-8,5.5,4*sp+D*ax[0]+8,5.8),kind:'wall'});
+    s.target=stall(0);
+    s.start={x:-9,y:2.8,th:0};
+    return s;
   }
+  if(id==='home'){
+    const G=3.0,D=5.6,R=4.5;
+    s.obst.push({poly:rect(-15,-0.4,0,0),kind:'wall'});
+    s.obst.push({poly:rect(G,-0.4,G+15,0),kind:'wall'});
+    s.obst.push({poly:rect(-0.2,-D,0,0),kind:'wall'});
+    s.obst.push({poly:rect(G,-D,G+0.2,0),kind:'wall'});
+    s.obst.push({poly:rect(-0.2,-D-0.2,G+0.2,-D),kind:'wall'});
+    s.obst.push({poly:rect(-15,R,G+15,R+0.3),kind:'wall'});
+    s.obst.push({poly:parkedCar(-6,R-0.25-car.wid/2,false),kind:'car'});
+    s.target=rect(0,-D,G,0);
+    s.start={x:-0.5,y:R/2,th:0};
+    return s;
+  }
+  if(id==='parallel') return pc(car.len+2.2);
+  if(id==='parallelNarrow') return pc(car.len+1.3);
   return s;
 }
 
 // ---------- 状態 ----------
-const ui = Object.assign({scn:'garage', step:0.5, ghost:'turn', tFront:true, tRear:true, tCorner:true, tAxle:false, tPred:true}, JSON.parse(localStorage.getItem(LS_UI)||'{}'));
+const ui = Object.assign({scn:'garage', step:0.5, ghost:'turn', tFront:true, tRear:true, tCorner:true, tAxle:false, tPred:true, rand:true}, JSON.parse(localStorage.getItem(LS_UI)||'{}'));
 let scn, pose, handle=0, trace=[], steps=[], placing=false, follow=false;
 const cam = {x:0, y:0, s:30};
 
@@ -237,8 +287,17 @@ function loadScenario(id, keepStart){
   resetCar();
   fitView();
 }
+function jitter(p){
+  for(let i=0;i<30;i++){
+    const a=(Math.random()*2-1)*1.0, l=(Math.random()*2-1)*0.3, t=p.th+rad((Math.random()*2-1)*4);
+    pose={x:p.x+a*Math.cos(p.th)-l*Math.sin(p.th), y:p.y+a*Math.sin(p.th)+l*Math.cos(p.th), th:t};
+    if(!hitObstacles().length) return pose;
+  }
+  return Object.assign({},p);
+}
 function resetCar(){
   pose = Object.assign({}, scn.start);
+  if(ui.rand && !scn.custom) pose = jitter(scn.start);
   handle = 0; trace = [{x:pose.x,y:pose.y,th:pose.th,d:0}]; steps = [];
   updateAll();
 }
@@ -268,7 +327,7 @@ function undo(){
   updateAll();
 }
 function clearTrace(){
-  scn.start = Object.assign({}, pose);
+  scn.start = Object.assign({}, pose); scn.custom = true;
   trace = [{x:pose.x,y:pose.y,th:pose.th,d:0}]; steps = [];
   updateAll();
 }
@@ -296,9 +355,7 @@ function sat(a,b){
 function hitObstacles(){ const bp=bodyPoly(pose); return scn.obst.filter(o=>sat(bp,o.poly)); }
 function inTarget(){
   if(!scn.target) return false;
-  const xs=scn.target.map(p=>p[0]), ys=scn.target.map(p=>p[1]);
-  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-  return bodyPoly(pose).every(([x,y])=>x>=x0&&x<=x1&&y>=y0&&y<=y1);
+  return bodyPoly(pose).every(([x,y])=>pointInPoly(x,y,scn.target));
 }
 
 // ---------- 描画 ----------
@@ -518,11 +575,11 @@ document.getElementById('view').appendChild(rot);
 rot.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const r=Number(b.dataset.r); if(!r){togglePlace(false);return;} pose.th+=rad(r); clearTrace(); });
 
 // ---------- 表示設定 ----------
-const ckMap={tFront:'tFront',tRear:'tRear',tCorner:'tCorner',tAxle:'tAxle',tPred:'tPred'};
-Object.keys(ckMap).forEach(id=>{ const el=document.getElementById(id); el.checked=ui[id]; el.onchange=()=>{ ui[id]=el.checked; saveUI(); draw(); }; });
+const ckMap={tFront:'tFront',tRear:'tRear',tCorner:'tCorner',tAxle:'tAxle',tPred:'tPred',tRand:'rand'};
+Object.keys(ckMap).forEach(id=>{ const k=ckMap[id], el=document.getElementById(id); el.checked=ui[k]; el.onchange=()=>{ ui[k]=el.checked; saveUI(); draw(); }; });
 const stepSel=document.getElementById('stepSel'); stepSel.value=String(ui.step); stepSel.onchange=()=>{ ui.step=Number(stepSel.value); saveUI(); };
 const ghostSel=document.getElementById('ghostSel'); ghostSel.value=ui.ghost; ghostSel.onchange=()=>{ ui.ghost=ghostSel.value; saveUI(); draw(); };
-const scnSel=document.getElementById('scn'); scnSel.value=ui.scn; scnSel.onchange=()=>loadScenario(scnSel.value);
+const scnSel=document.getElementById('scn'); if(![...scnSel.options].some(o=>o.value===ui.scn)) ui.scn='garage'; scnSel.value=ui.scn; scnSel.onchange=()=>loadScenario(scnSel.value);
 
 // ---------- キー操作 ----------
 document.addEventListener('keydown',e=>{
