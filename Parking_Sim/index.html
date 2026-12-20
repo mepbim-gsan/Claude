@@ -51,10 +51,12 @@ dialog td{padding:3px 2px}
 dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-radius:5px;padding:3px 5px}
 @media (max-width:760px){
   #main{flex-direction:column}
-  #panel{width:auto;border-left:none;border-top:1px solid var(--line);flex-direction:row;flex-wrap:wrap;padding:6px;gap:6px;max-height:48%}
-  #panel .sec{flex:1 1 150px;padding:6px}
+  #panel{width:auto;border-left:none;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;align-items:start;padding:6px;gap:6px;max-height:48%}
+  #panel .sec{padding:6px;min-width:0}
+  #panel .sec:first-child{grid-row:span 2}
   #wheel{width:120px;height:120px}
-  .sec.opt{flex:1 1 100%}
+  .sec.opt{grid-column:2}
+  .sec.opt label.ck{font-size:11px}
   .sec.opt .keyhelp{display:none}
   #legend{display:none}
   #hud{font-size:10px;line-height:1.45;padding:3px 6px;left:4px;top:4px}
@@ -188,7 +190,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v01_2026-12-20.8';
+const APP_VERSION = 'v01_2026-12-20.9';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
