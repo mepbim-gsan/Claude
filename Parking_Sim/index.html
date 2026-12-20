@@ -163,7 +163,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
         </select>
         <label class="ck"><input type="checkbox" id="tPred" checked>予測円弧</label>
       </div>
-      <p class="small keyhelp" style="margin:6px 0 0">キー操作：↑/W 前進・↓/S 後退・←→ ハンドル30°（Shiftで全切り）・C 中立・Z 戻す<br>画面：ドラッグで移動・ホイール／ピンチで拡大縮小</p>
+      <p class="small keyhelp" style="margin:6px 0 0">キー操作：左手ハンドル A/D＋右手 ↑/↓ 前進・後退、または左手 W/S＋右手 ←/→ ハンドル（どちらも可・同時押しで切りながら進む）。Shift+ハンドルで全切り・C 中立・Z 戻す<br>画面：ドラッグで移動・ホイール／ピンチで拡大縮小</p>
     </div>
   </div>
 </div>
@@ -190,7 +190,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v01_2026-12-20.9';
+const APP_VERSION = 'v01_2026-12-20.10';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
@@ -619,17 +619,38 @@ const stepSel=document.getElementById('stepSel'); stepSel.value=String(ui.step);
 const ghostSel=document.getElementById('ghostSel'); ghostSel.value=ui.ghost; ghostSel.onchange=()=>{ ui.ghost=ghostSel.value; saveUI(); draw(); };
 const scnSel=document.getElementById('scn'); if(![...scnSel.options].some(o=>o.value===ui.scn)) ui.scn='garage'; scnSel.value=ui.scn; scnSel.onchange=()=>loadScenario(scnSel.value);
 
-// ---------- キー操作 ----------
+// ---------- キー操作（押しっぱなし・同時押し対応。e.code なので日本語入力中でも動く） ----------
+const KEYMAP={ArrowUp:'fwd',KeyW:'fwd',ArrowDown:'rev',KeyS:'rev',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
+const held=new Set(); let keyTimer=null, keyTick=0;
+function keyAct(a,shift){
+  if(a==='fwd') doStep(1); else if(a==='rev') doStep(-1);
+  else if(a==='left') setHandle(shift?-car.lock:handle-30); else if(a==='right') setHandle(shift?car.lock:handle+30);
+}
+function keyLoop(){
+  keyTick++;
+  if(keyTick<4) return; // 押し始め約0.35秒は単発
+  const steer=(held.has('right')?1:0)-(held.has('left')?1:0), move=(held.has('fwd')?1:0)-(held.has('rev')?1:0);
+  if(steer) setHandle(handle+steer*30);
+  if(move) doStep(move);
+}
 document.addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||document.getElementById('dlg').open) return;
-  const k=e.key;
-  if(k==='ArrowUp'||k==='w'||k==='W'){ doStep(1); e.preventDefault(); }
-  else if(k==='ArrowDown'||k==='s'||k==='S'){ doStep(-1); e.preventDefault(); }
-  else if(k==='ArrowLeft'||k==='a'||k==='A'){ setHandle(e.shiftKey?-car.lock:handle-30); e.preventDefault(); }
-  else if(k==='ArrowRight'||k==='d'||k==='D'){ setHandle(e.shiftKey?car.lock:handle+30); e.preventDefault(); }
-  else if(k==='c'||k==='C'){ setHandle(0); }
-  else if(k==='z'||k==='Z'||k==='Backspace'){ undo(); e.preventDefault(); }
+  const a=KEYMAP[e.code];
+  if(a){
+    e.preventDefault();
+    if(e.repeat) return;
+    if(!held.has(a)){ held.add(a); keyAct(a,e.shiftKey); keyTick=0; }
+    if(!keyTimer) keyTimer=setInterval(keyLoop,100);
+    return;
+  }
+  if(e.code==='KeyC') setHandle(0);
+  else if(e.code==='KeyZ'||e.code==='Backspace'){ undo(); e.preventDefault(); }
 });
+document.addEventListener('keyup',e=>{
+  const a=KEYMAP[e.code]; if(!a) return;
+  held.delete(a); if(!held.size){ clearInterval(keyTimer); keyTimer=null; }
+});
+window.addEventListener('blur',()=>{ held.clear(); clearInterval(keyTimer); keyTimer=null; });
 
 // ---------- 車両設定 ----------
 const dlg=document.getElementById('dlg');
