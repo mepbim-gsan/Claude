@@ -215,7 +215,7 @@ dialog td input{width:80px;text-align:right;border:1px solid var(--line);border-
 </dialog>
 
 <script>
-const APP_VERSION = 'v02_2026-12-20';
+const APP_VERSION = 'v02_2026-12-20.2';
 document.querySelectorAll('.app-ver').forEach(el=>el.textContent=APP_VERSION);
 
 const DEF_CAR = {len:4.30, wid:1.70, L:2.55, T:1.48, foh:0.88, max:38, lock:540};
@@ -753,7 +753,7 @@ function init3d(){
   const scene=new T.Scene(); scene.background=new T.Color(0xbfdbfe);
   scene.add(new T.AmbientLight(0xffffff,0.65));
   const sun=new T.DirectionalLight(0xffffff,0.6); sun.position.set(-20,-30,40); scene.add(sun);
-  const ground=new T.Mesh(new T.PlaneGeometry(400,400),new T.MeshLambertMaterial({color:0x9ca3af,side:T.DoubleSide}));
+  const ground=new T.Mesh(new T.PlaneGeometry(400,400),new T.MeshLambertMaterial({color:0x4b5058,side:T.DoubleSide}));
   scene.add(ground);
   const mk=(fov)=>{ const c=new T.PerspectiveCamera(fov,1,0.05,300); c.up.set(0,0,1); return c; };
   R3={T,renderer,scene,stat:null,statScn:null,car:null,carKey:'',cams:{front:mk(55),rear:mk(22),left:mk(30),right:mk(30)}};
@@ -774,14 +774,14 @@ function buildStatic(){
   const white=new T.MeshBasicMaterial({color:0xffffff,side:T.DoubleSide});
   scn.lines.forEach(l=>{ const dx=l[2]-l[0], dy=l[3]-l[1], len=Math.hypot(dx,dy), w=0.12;
     const m=new T.Mesh(new T.PlaneGeometry(len,w),white); m.position.set((l[0]+l[2])/2,(l[1]+l[3])/2,0.006); m.rotation.z=Math.atan2(dy,dx); g.add(m); });
-  (scn.zones||[]).forEach(z=>g.add(extrude(z.poly,0.12,0,mat(0xd6c7a1))));
+  (scn.zones||[]).forEach(z=>g.add(extrude(z.poly,0.12,0,mat(0xb8bcc4))));
   let ci=0;
   scn.obst.forEach(o=>{
     if(o.kind==='car'){
       const c=CAR_COLORS[ci++%CAR_COLORS.length];
       g.add(extrude(o.poly,0.65,0.25,mat(c)));
       g.add(extrude(shrink(o.poly,0.78),0.6,0.9,mat(0x334155)));
-    }else if(o.kind==='wall') g.add(extrude(o.poly,1.5,0,mat(0xa8a29e)));
+    }else if(o.kind==='wall'){ g.add(extrude(o.poly,1.5,0,mat(0xe8d8b8))); g.add(extrude(o.poly,0.08,1.5,mat(0x8b6b4a))); }
     else if(o.kind==='post') g.add(extrude(o.poly,1.1,0,mat(0xdc2626)));
     else if(o.kind==='bike') g.add(extrude(o.poly,1.0,0,mat(0x0ea5e9,{transparent:true,opacity:0.85})));
     else g.add(extrude(o.poly,1.0,0,mat(0x78716c)));
