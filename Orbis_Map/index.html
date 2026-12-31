@@ -31,6 +31,20 @@ select{min-height:48px;min-width:0;border:0;border-radius:8px;padding:0 10px;fon
 .dot{display:none;position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;border:2px solid #fff;background:#111}.named .dot{display:block}
 .running .legend{display:none}
 .pin span{display:none}.named .pin{padding:0 8px 0 6px}.named .pin span{display:inline}
+#guideBtn{position:absolute;left:10px;top:calc(124px + env(safe-area-inset-top));z-index:900;padding:0 14px;box-shadow:0 1px 4px #0006}
+#guide{position:fixed;inset:0;z-index:2000;overflow-y:auto;background:#fff;color:#1b2a35;padding:0 16px calc(24px + env(safe-area-inset-bottom))}
+#guide[hidden]{display:none}
+#guide header{position:sticky;top:0;z-index:1;margin:0 -16px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;background:#0d2b45;color:#fff;display:flex;align-items:center;justify-content:space-between}
+#guide h2{font-size:20px;margin:24px 0 10px}#guide header h2{margin:0}#guide header button{flex:none;padding:0 18px}
+#guide .tips{background:#fff3b0;margin:0 -16px;padding:4px 16px}
+#guide .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}
+#guide article{background:#f1f4f6;border-radius:8px;overflow:hidden;padding-bottom:8px}
+#guide h3{margin:0;padding:10px 12px;font-size:17px;line-height:1.3;color:#fff;background:#c8102e;display:flex;justify-content:space-between;gap:8px;align-items:center}
+#guide .not h3{background:#1f6b8f}#guide h3 span{font-size:13px;white-space:nowrap}
+#guide ul{margin:8px 0;padding:0 12px 0 30px}
+#guide figure{margin:0}#guide img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#dde3e7}
+#guide figcaption,#guide .src{font-size:13px;padding:4px 12px;color:#44525c}#guide .src{padding:12px 0}
+#guide a{color:#0a55a0}#guide svg{display:block;width:100%;max-width:340px;margin:8px auto 0}
 .me{width:30px;height:30px}
 .leaflet-popup-content{font-size:15px;line-height:1.5}.leaflet-popup-content button{min-height:40px;width:100%;margin-top:8px}
 .legend{background:#fffffff0;color:#222;padding:6px 10px;border-radius:6px;font-size:13px;line-height:1.7}
@@ -38,8 +52,15 @@ select{min-height:48px;min-width:0;border:0;border-radius:8px;padding:0 10px;fon
 </style>
 </head>
 <body>
+<section id="guide" hidden>
+<header><h2>オービスの見分け方</h2><button id="guideClose">閉じる</button></header>
+<div class="tips"><p><b>一番の手がかりは手前の予告看板です。</b>固定式の手前には「速度自動取締路線」などの看板が少なくとも2か所、ほぼ必ずあります。Nシステムにはありません。</p><svg viewBox="0 0 320 150" role="img" aria-label="予告看板の図"><path d="M0 135H320V150H0Z" fill="#59636b"/><path d="M157 95h6v42h-6z" fill="#8b959c"/><rect x="85" y="15" width="150" height="82" rx="6" fill="#1558b0" stroke="#fff" stroke-width="4"/><text x="160" y="50" text-anchor="middle" font-size="21" font-weight="700" fill="#fff">速度自動</text><text x="160" y="80" text-anchor="middle" font-size="21" font-weight="700" fill="#fff">取締路線</text></svg><p>半固定式の看板は小さめで、夜は見落としやすいとされます。移動式には看板がないこともあります。</p></div>
+<h2>速度を取り締まるもの</h2><div class="cards"><article class="orb"><h3>LHシステム（固定式）<span>オービス</span></h3><figure><img loading="lazy" src="https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Orbis_at_Meishin.jpg/500px-Orbis_at_Meishin.jpg" alt="名神高速のLHシステム"><figcaption>写真: Shift（<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.ja">CC BY-SA 3.0</a>）<a href="https://commons.wikimedia.org/wiki/File:Orbis_at_Meishin.jpg">元ページ</a></figcaption></figure><ul><li>道路の上に、カメラとフラッシュの箱が並ぶ</li><li>本体の上に赤色灯（パトランプ）が付くことが多い</li><li>路面に埋めたコイルで速度を測る</li></ul></article><article class="orb"><h3>Hシステム（固定式）<span>オービス</span></h3><figure><img loading="lazy" src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/63/H-system.JPG/500px-H-system.JPG" alt="Hシステム"><figcaption>写真: 100yen（<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.ja">CC BY-SA 3.0</a>）<a href="https://commons.wikimedia.org/wiki/File:H-system.JPG">元ページ</a></figcaption></figure><ul><li>白くて四角い、はんぺんのような板（レーダー）が目印</li><li>撤去が進んでいる</li></ul></article><article class="orb"><h3>半固定式<span>オービス</span></h3><svg viewBox="0 0 320 150" role="img" aria-label="半固定式の台座の図"><path d="M0 135H320V150H0Z" fill="#59636b"/><rect x="108" y="112" width="104" height="24" fill="#b9b9b0"/><rect x="142" y="58" width="36" height="54" rx="3" fill="#333"/><circle cx="160" cy="74" r="8" fill="#9cc"/><path d="M120 30V112" stroke="#6d7880"/><path d="M128 30V112" stroke="#6d7880"/><path d="M136 30V112" stroke="#6d7880"/><path d="M144 30V112" stroke="#6d7880"/><path d="M152 30V112" stroke="#6d7880"/><path d="M160 30V112" stroke="#6d7880"/><path d="M168 30V112" stroke="#6d7880"/><path d="M176 30V112" stroke="#6d7880"/><path d="M184 30V112" stroke="#6d7880"/><path d="M192 30V112" stroke="#6d7880"/><path d="M200 30V112" stroke="#6d7880"/><path d="M120 30H200" stroke="#6d7880"/><path d="M120 38H200" stroke="#6d7880"/><path d="M120 46H200" stroke="#6d7880"/><path d="M120 54H200" stroke="#6d7880"/><path d="M120 62H200" stroke="#6d7880"/><path d="M120 70H200" stroke="#6d7880"/><path d="M120 78H200" stroke="#6d7880"/><path d="M120 86H200" stroke="#6d7880"/><path d="M120 94H200" stroke="#6d7880"/><path d="M120 102H200" stroke="#6d7880"/><path d="M120 110H200" stroke="#6d7880"/><rect x="120" y="30" width="80" height="82" fill="none" stroke="#4a555d" stroke-width="4"/><text x="222" y="70" font-size="14" fill="currentColor">金網の囲い</text><text x="222" y="128" font-size="14" fill="currentColor">土台</text><text x="20" y="80" font-size="14" fill="currentColor">中にカメラ</text></svg><ul><li>路肩の土台に、四角い金網の囲い</li><li>カメラは複数の台座を回るので、空のこともある</li><li>近づかないと中身は見分けにくい</li></ul></article><article class="orb"><h3>移動式（可搬式）<span>オービス</span></h3><svg viewBox="0 0 320 150" role="img" aria-label="移動式の図"><path d="M0 135H320V150H0Z" fill="#59636b"/><path d="M160 80L130 136M160 80L190 136M160 80V136" stroke="#333" stroke-width="5"/><rect x="138" y="36" width="44" height="46" rx="4" fill="#333"/><circle cx="160" cy="52" r="8" fill="#9cc"/><rect x="146" y="66" width="28" height="9" fill="#ffd200"/><text x="205" y="62" font-size="14" fill="currentColor">小型の箱</text><text x="205" y="115" font-size="14" fill="currentColor">三脚</text></svg><ul><li>三脚などに載せた小型の機械を路肩に置く</li><li>場所が変わるため、このマップには出ない</li></ul></article></div>
+<h2>間違えやすいもの（速度は取り締まらない）</h2><div class="cards"><article class="not"><h3>Nシステム<span>取締りなし</span></h3><figure><img loading="lazy" src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6a/N-system_at_Meishin.jpg/500px-N-system_at_Meishin.jpg" alt="名神高速のNシステム"><figcaption>写真: Shift（<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.ja">CC BY-SA 3.0</a>）<a href="https://commons.wikimedia.org/wiki/File:N-system_at_Meishin.jpg">元ページ</a></figcaption></figure><ul><li>ナンバーを読み取り、手配車両と照合する装置</li><li>道路の上にカメラが付き、LHシステムと特に似ている</li><li>予告看板がない。赤色灯の有無も手がかり</li></ul></article><article class="not"><h3>Tシステム<span>取締りなし</span></h3><figure><img loading="lazy" src="https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/T_system_at_Osaka-Sakai-suji.jpg/500px-T_system_at_Osaka-Sakai-suji.jpg" alt="大阪市の旅行時間測定システム"><figcaption>写真: Licsak（<a href="https://creativecommons.org/publicdomain/zero/1.0/deed.ja">CC0</a>）<a href="https://commons.wikimedia.org/wiki/File:T_system_at_Osaka-Sakai-suji.jpg">元ページ</a></figcaption></figure><ul><li>ナンバーから区間の所要時間を測る装置</li><li>車線の真上にカメラが付く</li><li>予告看板がない</li></ul></article><article class="not"><h3>車両感知器（トラフィックカウンター）<span>取締りなし</span></h3><svg viewBox="0 0 320 150" role="img" aria-label="車両感知器の図"><path d="M0 135H320V150H0Z" fill="#59636b"/><path d="M40 136V30H280" fill="none" stroke="#8b959c" stroke-width="7"/><path d="M120 33v10h-9l-6 18h42l-6-18h-9V33z" fill="#d5dadd" stroke="#59636b"/><path d="M123 70v44" stroke="#8b959c" stroke-dasharray="4 5"/><path d="M220 33v10h-9l-6 18h42l-6-18h-9V33z" fill="#d5dadd" stroke="#59636b"/><path d="M223 70v44" stroke="#8b959c" stroke-dasharray="4 5"/><text x="150" y="98" font-size="14" fill="currentColor">真下を向く</text></svg><ul><li>通過台数などを測り、渋滞情報に使う</li><li>車線の真上から真下を向く小さな筒や箱</li></ul></article><article class="not"><h3>道路監視カメラ（CCTV）<span>取締りなし</span></h3><ul><li>渋滞や事故を見るためのカメラ</li><li>柱の上に1台だけ付き、向きが変わるものもある</li></ul></article></div>
+<p class="src">見た目には例外があります。迷ったら制限速度を守って通過してください。図は特徴を示すイメージです。<br>参考: <a href="https://trafficnews.jp/post/127706">乗りものニュース</a>、<a href="https://kuruma-news.jp/post/887977/2">くるまのニュース</a>、<a href="https://kuruma-news.jp/post/746475/2">同（半固定式）</a>、<a href="https://autoc-one.jp/special/5010383/">MOTA</a>、<a href="https://ja.wikipedia.org/wiki/自動速度違反取締装置">Wikipedia</a></p>
+</section>
 <div id="panel"><div id="dist">停止中</div><div id="speed">--<small> km/h</small></div><div id="info">「開始」で現在地と連動</div><div id="gps"></div></div>
-<div id="map"></div>
+<div id="map"></div><button id="guideBtn">見分け方</button>
 <div id="test" hidden>
 <b id="testLabel">テスト走行（GPSは使いません）</b>
 <select id="route" aria-label="ルート"></select>
@@ -401,6 +422,12 @@ $("testBtn").onclick = () => {
   $("test").hidden = !open;
   $("testBtn").classList.toggle("on", open);
   map.invalidateSize();
+};
+
+$("guideBtn").onclick = () => { $("guide").hidden = false; $("guide").scrollTop = 0; };
+$("guideClose").onclick = () => { $("guide").hidden = true; };
+for (const img of document.querySelectorAll("#guide img")) img.onerror = () => {
+  img.replaceWith(Object.assign(document.createElement("p"), { className: "src", textContent: "写真を読み込めません。下の「元ページ」で見られます。" }));
 };
 
 function showVoice() {
