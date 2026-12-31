@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>オービスマップ</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:16px/1.5 "Noto Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif;background:#0d2b45;color:#fff}
+#panel{padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:center}
+#panel.near{background:#c8102e}
+#dist{font-size:40px;font-weight:700;line-height:1.1}
+#info{font-size:16px;min-height:24px}
+#speed{text-align:right;font-size:28px;font-weight:700;line-height:1.1}
+#speed small{font-size:14px;font-weight:400}
+#gps{font-size:14px;text-align:right}
+#map{flex:1;min-height:0;background:#dde5ea}
+#bar{display:flex;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+button{flex:1;min-height:48px;border:0;border-radius:8px;background:#2b4f70;color:#fff;font:700 16px/1.2 inherit;font-family:inherit}
+button.on{background:#ffd200;color:#0d2b45}
+button:focus-visible{outline:3px solid #fff}
+.pin{width:26px;height:26px;border-radius:50%;border:3px solid #fff;background:#c8102e;box-shadow:0 1px 4px #0008;display:grid;place-items:center}
+.pin.semi{background:#e87500}.pin.old{background:#7a8792}.pin.mine{background:#6a35b0}
+.pin::after{content:"";border:5px solid transparent;border-bottom:9px solid #fff;border-top:0}
+.me{width:30px;height:30px}
+.leaflet-popup-content{font-size:15px;line-height:1.5}.leaflet-popup-content button{min-height:40px;width:100%;margin-top:8px}
+.legend{background:#fffffff0;color:#222;padding:6px 10px;border-radius:6px;font-size:13px;line-height:1.7}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+</style>
+</head>
+<body>
+<div id="panel"><div id="dist">停止中</div><div id="speed">--<small> km/h</small></div><div id="info">「開始」で現在地と連動</div><div id="gps"></div></div>
+<div id="map"></div>
+<div id="bar"><button id="start">開始</button><button id="follow">現在地へ</button><button id="voice" class="on">音声 ON</button></div>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const DATA = [{"lat": 36.40527, "lon": 139.02371, "brg": 351, "road": "関越道", "dir": "下り", "type": "半固定式", "st": "ok", "src": "くるまのニュース 2024-02", "note": "95.3KP付近 前橋IC→駒寄PA。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 35.96402, "lon": 139.67131, "brg": 329, "road": "東北道", "dir": "下り", "type": "固定式", "st": "old", "src": "MotorFan", "note": "14.3KP付近 岩槻IC先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 36.61215, "lon": 139.8437, "brg": 353, "road": "東北道", "dir": "下り", "type": "固定式", "st": "old", "src": "MotorFan", "note": "101.1KP付近 大谷PA先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 36.63868, "lon": 139.85112, "brg": 32, "road": "東北道", "dir": "下り", "type": "半固定式", "st": "ok", "src": "くるまのニュース 2024", "note": "104.2KP付近 宇都宮IC先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 37.14699, "lon": 140.22079, "brg": 114, "road": "東北道", "dir": "下り", "type": "固定式", "st": "ok", "src": "2026年版一覧", "note": "176.6KP付近 白河中央スマートIC先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 38.17631, "lon": 140.76975, "brg": 350, "road": "東北道", "dir": "下り", "type": "半固定式", "st": "ok", "src": "くるまのニュース 2024-03", "note": "320.8KP付近 菅生PA先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 38.57552, "lon": 140.92831, "brg": 7, "road": "東北道", "dir": "下り", "type": "固定式", "st": "ok", "src": "2026年版一覧", "note": "373.5KP付近 三本木PA→古川IC。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 38.39506, "lon": 140.9031, "brg": 199, "road": "東北道", "dir": "上り", "type": "固定式", "st": "ok", "src": "2026年版一覧", "note": "352.2KP付近 鶴巣PA→富谷JCT。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 37.82503, "lon": 140.47978, "brg": 224, "road": "東北道", "dir": "上り", "type": "固定式", "st": "ok", "src": "2026年版一覧", "note": "268.4KP付近 国見IC→福島飯坂IC。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 37.2742, "lon": 140.35034, "brg": 183, "road": "東北道", "dir": "上り", "type": "固定式", "st": "ok", "src": "2026年版一覧", "note": "196.6KP付近 須賀川IC→鏡石スマートIC。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 36.92825, "lon": 139.96062, "brg": 204, "road": "東北道", "dir": "上り", "type": "半固定式", "st": "ok", "src": "くるまのニュース 2024", "note": "141.4KP付近 黒磯PA→西那須野塩原IC。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 36.44144, "lon": 139.71567, "brg": 191, "road": "東北道", "dir": "上り", "type": "固定式", "st": "old", "src": "MotorFan", "note": "77.8KP付近 都賀西方PA先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 36.14908, "lon": 139.59981, "brg": 144, "road": "東北道", "dir": "上り", "type": "固定式", "st": "old", "src": "MotorFan", "note": "37.2KP付近 羽生IC先。記事のキロポストから推定(誤差±数百m)"},
+{"lat": 36.34643, "lon": 139.30821, "brg": 264, "road": "北関東道", "dir": "西行き", "type": "半固定式", "st": "ok", "src": "くるまのニュース 2024-02", "note": "23KP付近 太田強戸PA→太田藪塚IC。区間の中ほどに仮置き"},
+{"lat": 36.35154, "lon": 139.16725, "brg": 88, "road": "北関東道", "dir": "東行き", "type": "半固定式", "st": "old", "src": "くるまのニュース 2024-02", "note": "9.4KP付近 駒形IC→波志江PA。区間の中ほどに仮置き(記事でも推定位置)"},
+{"lat": 36.46982, "lon": 139.94255, "brg": 307, "road": "北関東道", "dir": "西行き", "type": "半固定式", "st": "ok", "src": "くるまのニュース 2024", "note": "真岡IC→宇都宮上三川IC。区間の中ほどに仮置き"},
+{"lat": 36.5489, "lon": 138.1404, "brg": 330, "road": "上信越道", "dir": "下り", "type": "半固定式", "st": "old", "src": "ベストカー 2022-04", "note": "117.1KP付近 屋代バス停先→更埴JCT。JCT付近に仮置き"},
+{"lat": 35.65327, "lon": 139.75312, "brg": 282, "road": "首都高 都心環状線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2021-01", "note": "OpenStreetMap登録位置"},
+{"lat": 36.24149, "lon": 138.94474, "brg": 267, "road": "上信越道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2017-05", "note": "OpenStreetMap登録位置"},
+{"lat": 35.68095, "lon": 139.69799, "brg": 266, "road": "首都高 4号新宿線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2021-02", "note": "OpenStreetMap登録位置"},
+{"lat": 35.67844, "lon": 139.7349, "brg": 275, "road": "首都高 4号新宿線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2021-01", "note": "OpenStreetMap登録位置"},
+{"lat": 36.18936, "lon": 140.25645, "brg": 210, "road": "常磐道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2022-12", "note": "OpenStreetMap登録位置"},
+{"lat": 35.51271, "lon": 139.71707, "brg": 248, "road": "首都高 神奈川1号横羽線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2019-01", "note": "OpenStreetMap登録位置"},
+{"lat": 35.3872, "lon": 139.27736, "brg": 42, "road": "東名高速", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-10", "note": "制限80km/h。OpenStreetMap登録位置"},
+{"lat": 35.73912, "lon": 139.28187, "brg": 354, "road": "首都圏中央連絡道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-04", "note": "OpenStreetMap登録位置"},
+{"lat": 35.29798, "lon": 139.61689, "brg": 342, "road": "横浜横須賀道路", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2015-11", "note": "OpenStreetMap登録位置"},
+{"lat": 35.69098, "lon": 139.75496, "brg": 246, "road": "首都高 都心環状線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2020-06", "note": "OpenStreetMap登録位置"},
+{"lat": 36.14589, "lon": 139.22251, "brg": 338, "road": "関越道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2025-09", "note": "制限100km/h。OpenStreetMap登録位置"},
+{"lat": 36.34776, "lon": 139.05008, "brg": 316, "road": "関越道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2017-07", "note": "高崎IC付近は撤去・移設の投稿あり(2024-12)。OpenStreetMap登録位置"},
+{"lat": 35.15203, "lon": 138.78091, "brg": 301, "road": "東名高速", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2018-03", "note": "OpenStreetMap登録位置"},
+{"lat": 35.37203, "lon": 139.26385, "brg": 207, "road": "東名高速", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-10", "note": "制限80km/h。OpenStreetMap登録位置"},
+{"lat": 35.5462, "lon": 139.78896, "brg": 331, "road": "首都高 湾岸線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2020-11", "note": "OpenStreetMap登録位置"},
+{"lat": 36.93969, "lon": 140.77163, "brg": 8, "road": "常磐道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2021-05", "note": "OpenStreetMap登録位置"},
+{"lat": 36.13397, "lon": 140.1979, "brg": 45, "road": "常磐道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2022-11", "note": "OpenStreetMap登録位置"},
+{"lat": 35.95153, "lon": 139.97399, "brg": 18, "road": "常磐道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-12", "note": "OpenStreetMap登録位置"},
+{"lat": 37.54553, "lon": 140.09569, "brg": 104, "road": "磐越道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2017-07", "note": "OpenStreetMap登録位置"},
+{"lat": 36.27872, "lon": 139.6101, "brg": 51, "road": "東北道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2017-12", "note": "OpenStreetMap登録位置"},
+{"lat": 36.27846, "lon": 139.60995, "brg": 231, "road": "東北道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2017-12", "note": "OpenStreetMap登録位置"},
+{"lat": 35.43414, "lon": 139.62804, "brg": 66, "road": "首都高 神奈川3号狩場線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2018-05", "note": "OpenStreetMap登録位置"},
+{"lat": 35.51291, "lon": 139.71738, "brg": 67, "road": "首都高 神奈川1号横羽線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2019-01", "note": "OpenStreetMap登録位置"},
+{"lat": 35.54842, "lon": 139.74401, "brg": 18, "road": "首都高 1号羽田線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2018-05", "note": "OpenStreetMap登録位置"},
+{"lat": 35.5793, "lon": 139.7461, "brg": 337, "road": "首都高 1号羽田線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2018-06", "note": "OpenStreetMap登録位置"},
+{"lat": 35.69399, "lon": 139.8314, "brg": 86, "road": "首都高 7号小松川線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2018-06", "note": "OpenStreetMap登録位置"},
+{"lat": 35.84922, "lon": 139.79409, "brg": 257, "road": "東京外環道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2020-01", "note": "OpenStreetMap登録位置"},
+{"lat": 35.84944, "lon": 139.79415, "brg": 77, "road": "東京外環道", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2020-01", "note": "OpenStreetMap登録位置"},
+{"lat": 35.43567, "lon": 139.63193, "brg": 63, "road": "首都高 神奈川3号狩場線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2019-08", "note": "OpenStreetMap登録位置"},
+{"lat": 35.64006, "lon": 139.66819, "brg": 31, "road": "首都高 3号渋谷線", "dir": "", "type": "固定式", "st": "old", "src": "OSM 2019-10", "note": "OpenStreetMap登録位置"},
+{"lat": 36.02566, "lon": 139.67251, "brg": 155, "road": "東北道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2024-04", "note": "制限120km/h。OpenStreetMap登録位置"},
+{"lat": 36.02561, "lon": 139.67235, "brg": 338, "road": "東北道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2024-04", "note": "制限120km/h。OpenStreetMap登録位置"},
+{"lat": 38.17449, "lon": 140.77019, "brg": 177, "road": "東北道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2023-04", "note": "320.4KP付近。OpenStreetMap登録位置"},
+{"lat": 36.24002, "lon": 138.93798, "brg": 70, "road": "上信越道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2025-09", "note": "制限100km/h。OpenStreetMap登録位置"},
+{"lat": 35.66615, "lon": 139.76671, "brg": 46, "road": "首都高 都心環状線", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2025-11", "note": "OpenStreetMap登録位置"},
+{"lat": 35.67341, "lon": 139.77273, "brg": 187, "road": "首都高 都心環状線", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2025-11", "note": "OpenStreetMap登録位置"},
+{"lat": 36.52259, "lon": 138.07673, "brg": 209, "road": "長野道", "dir": "", "type": "半固定式", "st": "ok", "src": "OSM 2026-09", "note": "制限80km/h。OpenStreetMap登録位置"},
+{"lat": 36.35478, "lon": 138.37497, "brg": 110, "road": "上信越道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-09", "note": "制限80km/h。OpenStreetMap登録位置"},
+{"lat": 36.4191, "lon": 138.00613, "brg": 31, "road": "長野道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-09", "note": "制限80km/h。OpenStreetMap登録位置"},
+{"lat": 35.63188, "lon": 138.5413, "brg": 322, "road": "中央道", "dir": "", "type": "固定式", "st": "ok", "src": "OSM 2026-09", "note": "制限80km/h。OpenStreetMap登録位置"},
+{"lat": 35.61791, "lon": 138.62869, "brg": 48, "road": "中央道", "dir": "", "type": "半固定式", "st": "ok", "src": "OSM 2026-09", "note": "制限80km/h。OpenStreetMap登録位置"}];
+const DATA_DATE = "2026-12-31";
+const RANGE = 5000, LEVELS = [2000, 1000, 500], MIN_KMH = 50;
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("orbis_" + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("orbis_" + k, JSON.stringify(v)); } catch {} }
+};
+let mine = store.get("mine", []), hidden = store.get("hidden", []), voice = store.get("voice", true);
+let watchId = null, wake = null, follow = true, heading = null, last = null, cams = [];
+const spoken = new Map();
+
+const key = c => c.lat + "," + c.lon;
+const esc = s => String(s).replace(/[&<>"']/g, m => "&#" + m.charCodeAt(0) + ";");
+const angle = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const rad = d => d * Math.PI / 180;
+function distance(a, b) {
+  const x = rad(b.lon - a.lon) * Math.cos(rad((a.lat + b.lat) / 2)), y = rad(b.lat - a.lat);
+  return Math.hypot(x, y) * 6371000;
+}
+function bearing(a, b) {
+  const x = (b.lon - a.lon) * Math.cos(rad((a.lat + b.lat) / 2)), y = b.lat - a.lat;
+  return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
+}
+
+const map = L.map("map", { zoomControl: false }).setView([36.2, 139.4], 8);
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+  maxZoom: 18, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a> | © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL)'
+}).addTo(map);
+const legend = L.control({ position: "topright" });
+legend.onAdd = () => {
+  const d = L.DomUtil.create("div", "legend");
+  d.innerHTML = '<i style="background:#c8102e"></i>固定式<br><i style="background:#e87500"></i>半固定式<br><i style="background:#7a8792"></i>要確認(古い情報)<br><i style="background:#6a35b0"></i>自分で追加<br>データ ' + DATA_DATE;
+  return d;
+};
+legend.addTo(map);
+const layer = L.layerGroup().addTo(map);
+
+function draw() {
+  layer.clearLayers();
+  cams = [...DATA, ...mine].filter(c => !hidden.includes(key(c)));
+  for (const c of cams) {
+    const cls = c.mine ? "mine" : c.st === "old" ? "old" : c.type === "半固定式" ? "semi" : "";
+    const rot = c.brg == null ? 0 : c.brg;
+    const pop = document.createElement("div");
+    pop.innerHTML = `<b>${esc(c.road)} ${esc(c.dir)}</b><br>${esc(c.type)}${c.st === "old" ? "(要確認)" : ""}<br>${esc(c.note)}<br>出典: ${esc(c.src)}`;
+    const b = document.createElement("button");
+    b.textContent = c.mine ? "削除" : "非表示(撤去済み)";
+    b.onclick = () => {
+      if (c.mine) { mine = mine.filter(m => m !== c); store.set("mine", mine); }
+      else { hidden.push(key(c)); store.set("hidden", hidden); }
+      draw();
+    };
+    pop.append(b);
+    L.marker([c.lat, c.lon], {
+      icon: L.divIcon({ className: "", iconSize: [26, 26], html: `<div class="pin ${cls}" style="transform:rotate(${rot}deg)"></div>` })
+    }).bindPopup(pop).addTo(layer);
+  }
+}
+
+map.on("contextmenu", e => {
+  const pop = document.createElement("div");
+  pop.textContent = "ここにオービスを追加";
+  const b = document.createElement("button");
+  b.textContent = heading == null ? "追加(全方向)" : "追加(今の進行方向)";
+  b.onclick = () => {
+    mine.push({ lat: +e.latlng.lat.toFixed(5), lon: +e.latlng.lng.toFixed(5), brg: heading == null ? null : Math.round(heading), road: "追加地点", dir: "", type: "固定式", st: "ok", src: "自分で追加", note: "", mine: true });
+    store.set("mine", mine); map.closePopup(); draw();
+  };
+  pop.append(b);
+  L.popup().setLatLng(e.latlng).setContent(pop).openOn(map);
+});
+
+function say(t) {
+  if (!voice || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(t);
+  u.lang = "ja-JP";
+  speechSynthesis.speak(u);
+}
+
+function nextCamera(p) {
+  if (heading == null) return null;
+  let best = null;
+  for (const c of cams) {
+    const d = distance(p, c);
+    if (d > RANGE || (c.brg != null && angle(c.brg, heading) > 60)) continue;
+    if (angle(bearing(p, c), heading) > (d > 1000 ? 50 : 70)) continue;
+    if (!best || d < best.d) best = { c, d };
+  }
+  return best;
+}
+
+let meMarker = null, accCircle = null;
+function onPosition(pos) {
+  const { latitude: lat, longitude: lon, accuracy, speed, heading: h } = pos.coords;
+  const p = { lat, lon, t: pos.timestamp };
+  let v = speed;
+  if (last) {
+    const d = distance(last, p), dt = (p.t - last.t) / 1000;
+    if (v == null && dt > 0) v = d / dt;
+    if (h != null && !isNaN(h) && v > 1.5) { heading = h; last = p; }
+    else if (d > Math.max(15, accuracy / 2)) { heading = bearing(last, p); last = p; }
+  } else { last = p; if (h != null && !isNaN(h) && v > 1.5) heading = h; }
+  const kmh = Math.round((v || 0) * 3.6);
+
+  const icon = L.divIcon({ className: "", iconSize: [30, 30], html: `<svg class="me" viewBox="0 0 30 30" style="transform:rotate(${heading || 0}deg)"><path d="M15 2 26 27 15 21 4 27Z" fill="#0a6cff" stroke="#fff" stroke-width="2.5"/></svg>` });
+  if (!meMarker) {
+    accCircle = L.circle([lat, lon], { radius: accuracy, weight: 1, fillOpacity: .08, interactive: false }).addTo(map);
+    meMarker = L.marker([lat, lon], { icon, interactive: false, zIndexOffset: 1000 }).addTo(map);
+    if (follow) map.setView([lat, lon], 13);
+  } else {
+    meMarker.setLatLng([lat, lon]).setIcon(icon);
+    accCircle.setLatLng([lat, lon]).setRadius(accuracy);
+    if (follow) map.panTo([lat, lon], { animate: false });
+  }
+
+  $("speed").innerHTML = kmh + "<small> km/h</small>";
+  $("gps").textContent = "精度 " + Math.round(accuracy) + "m";
+  const n = nextCamera(p);
+  $("panel").classList.toggle("near", !!n && n.d <= 2000);
+  if (!n) {
+    $("dist").textContent = heading == null ? "進行方向を取得中" : "5km以内なし";
+    $("info").textContent = "登録データの範囲での表示です";
+    return;
+  }
+  $("dist").textContent = n.d >= 1000 ? (n.d / 1000).toFixed(1) + " km" : Math.round(n.d / 10) * 10 + " m";
+  $("info").textContent = [n.c.road, n.c.dir, n.c.type, n.c.st === "old" ? "(要確認)" : ""].filter(Boolean).join(" ");
+  const lv = LEVELS.filter(x => n.d <= x).pop();
+  const k = key(n.c), prev = spoken.get(k);
+  if (lv && kmh >= MIN_KMH && (!prev || lv < prev.lv || p.t - prev.t > 600000)) {
+    spoken.set(k, { lv, t: p.t });
+    say(`およそ${lv >= 1000 ? lv / 1000 + "キロ" : lv + "メートル"}先、${n.c.st === "old" ? "未確認の" : ""}オービスです`);
+  }
+}
+
+function onError(e) {
+  $("dist").textContent = "位置情報エラー";
+  $("info").textContent = e.code === 1 ? "ブラウザの設定で位置情報を許可してください" : "GPSを受信できません。受信できると再開します";
+  $("panel").classList.remove("near");
+  if (e.code === 1) stop(true);
+}
+
+async function lock() {
+  try { wake = await navigator.wakeLock.request("screen"); } catch { wake = null; }
+}
+function start() {
+  if (!navigator.geolocation || !isSecureContext) {
+    $("dist").textContent = "使用不可";
+    $("info").textContent = "https のページで開いてください";
+    return;
+  }
+  watchId = navigator.geolocation.watchPosition(onPosition, onError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  $("start").textContent = "停止"; $("start").classList.add("on");
+  $("dist").textContent = "測位中"; $("info").textContent = "";
+  setFollow(true); lock();
+  say("オービス案内を開始します");
+}
+function stop(keep) {
+  navigator.geolocation.clearWatch(watchId);
+  watchId = null; last = null; heading = null; spoken.clear();
+  wake?.release(); wake = null;
+  $("start").textContent = "開始"; $("start").classList.remove("on");
+  if (!keep) { $("dist").textContent = "停止中"; $("info").textContent = "「開始」で現在地と連動"; $("panel").classList.remove("near"); }
+}
+function setFollow(f) {
+  follow = f;
+  $("follow").classList.toggle("on", f);
+  if (f && meMarker) map.setView(meMarker.getLatLng(), Math.max(map.getZoom(), 13));
+}
+function showVoice() {
+  $("voice").textContent = voice ? "音声 ON" : "音声 OFF";
+  $("voice").classList.toggle("on", voice);
+}
+
+$("start").onclick = () => watchId == null ? start() : stop();
+$("follow").onclick = () => setFollow(true);
+$("voice").onclick = () => { voice = !voice; store.set("voice", voice); showVoice(); if (!voice) speechSynthesis?.cancel(); };
+map.on("dragstart", () => setFollow(false));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && watchId != null) lock(); });
+showVoice();
+draw();
+}
+</script>
+</body>
+</html>
