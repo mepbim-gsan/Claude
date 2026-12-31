@@ -369,11 +369,12 @@ $('q').oninput = render;
 $('reload').onclick = () => fetchDates(true);
 
 async function fetchDates(force) {
-  if (!force && Date.now() - dates.ts < DATE_TTL) return;
+  const fresh = !force && Date.now() - dates.ts < DATE_TTL;
+  const queue = fresh ? TOOLS.filter(t => !dates.data[t.id]) : [...TOOLS];
+  if (!queue.length) return;
   $('status').textContent = '更新日を取得中…';
   const data = Object.assign({}, dates.data);
   let err = '';
-  const queue = [...TOOLS];
   const worker = async () => {
     while (queue.length) {
       const t = queue.shift();
@@ -386,7 +387,7 @@ async function fetchDates(force) {
     }
   };
   await Promise.all([1, 2, 3, 4].map(worker));
-  dates = { ts: err && !Object.keys(data).length ? 0 : Date.now(), data, err };
+  dates = { ts: fresh ? dates.ts : err && !Object.keys(data).length ? 0 : Date.now(), data, err };
   save(DATE_KEY, dates);
   render();
 }
